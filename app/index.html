@@ -1,0 +1,1661 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="theme-color" content="#16181b">
+<title>RoadGuard: pothole warnings for riders</title>
+<meta name="description" content="RoadGuard warns two-wheeler riders about potholes before they reach them, by vibration and voice.">
+<meta name="application-name" content="RoadGuard"><meta name="apple-mobile-web-app-title" content="RoadGuard">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+:root{--bg:#202124;--panel:#202124;--panel2:#303134;--line:#3c4043;--ink:#e8eaed;--mute:#9aa0a6;--sign:#8ab4f8;--blue:#1a73e8;--warn:#fbbc04;--deep:#ea4335;--med:#fa7b17;--small:#f9ab00;--unc:#9aa0a6;--ok:#34a853;--tab:68px;--foot:56px;--fab:0 1px 2px rgba(60,64,67,.3),0 2px 6px 2px rgba(60,64,67,.15)}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.45 Roboto,"Google Sans",system-ui,-apple-system,"Segoe UI",sans-serif;overflow:hidden;overscroll-behavior:none;touch-action:manipulation;-webkit-user-select:none;user-select:none}
+input,textarea{-webkit-user-select:text;user-select:text}
+button,select,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid #7cc4ff;outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<!-- ===== Map (fills the screen) ===== -->
+<style>
+#map{position:fixed;inset:0 0 calc(var(--tab) + var(--foot) + env(safe-area-inset-bottom)) 0;background:#ece9e2}
+.top{position:fixed;top:calc(70px + env(safe-area-inset-top));left:12px;right:70px;z-index:900;display:flex;gap:8px;flex-wrap:wrap;align-items:flex-start}
+.pill{background:#fff;color:#3c4043;border-radius:999px;padding:7px 14px;font-size:13px;font-weight:500;white-space:nowrap;box-shadow:var(--fab);display:inline-flex;align-items:center;gap:6px}
+.pill::before{content:"";width:8px;height:8px;border-radius:50%;background:#9aa0a6}
+.pill.on{background:var(--blue);color:#fff}.pill.on::before{background:#fff}
+.pill.off{background:#fce8e6;color:#c5221f}.pill.off::before{background:#d93025}
+#netPill:not(.off)::before{background:#34a853}
+.pill[hidden],.pill.idle{display:none}
+.pill.sync{background:#e8f0fe;color:#1967d2}.pill.sync::before{background:#1a73e8}
+.fabs{position:fixed;top:calc(70px + env(safe-area-inset-top));right:12px;z-index:900;display:grid;gap:10px}
+.fab{width:44px;height:44px;border-radius:50%;border:0;background:#fff;color:#3c4043;box-shadow:var(--fab);display:flex;align-items:center;justify-content:center}
+.fab svg{width:22px;height:22px}
+.fab[aria-expanded=true]{color:var(--blue)}
+#locFab{position:fixed;right:12px;bottom:calc(var(--tab) + var(--foot) + env(safe-area-inset-bottom) + 16px);z-index:900;width:52px;height:52px}
+#locFab.follow{color:var(--blue)}
+#legend{position:fixed;top:calc(70px + env(safe-area-inset-top));right:66px;z-index:950;background:#fff;color:#3c4043;border-radius:12px;padding:12px 14px;font-size:13px;line-height:2;display:none;box-shadow:var(--fab)}
+#legend.show{display:block}
+#legend b{display:block;font-size:14px;color:#202124;margin-bottom:2px}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:8px;vertical-align:-1px;border:1.5px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.15)}
+.grp{--c:#ea4335;position:relative;border-radius:50%;background:var(--c);color:#fff;font:700 13px/1 Roboto,system-ui,sans-serif;display:flex;align-items:center;justify-content:center;
+  box-shadow:0 0 0 4px rgba(255,255,255,.55),0 0 0 6px var(--r,transparent),0 2px 6px rgba(0,0,0,.3);
+  box-shadow:0 0 0 4px color-mix(in srgb,var(--c) 40%,transparent),0 0 0 7px var(--r,color-mix(in srgb,var(--c) 18%,transparent)),0 2px 6px rgba(0,0,0,.3);text-shadow:0 1px 1px rgba(0,0,0,.25);animation:pop .18s ease-out}
+@keyframes pop{from{transform:scale(.6);opacity:0}to{transform:none;opacity:1}}
+.pin{width:30px;height:42px;filter:drop-shadow(0 2px 2px rgba(0,0,0,.35));animation:drop .25s ease-out}
+@keyframes drop{from{transform:translateY(-14px);opacity:0}to{transform:none;opacity:1}}
+.leaflet-control-attribution{font-size:10px!important;background:rgba(255,255,255,.7)!important}
+</style>
+<div id="map" aria-label="Map of potholes"></div>
+<style>
+.search{position:fixed;top:calc(10px + env(safe-area-inset-top));left:10px;right:10px;z-index:950}
+.search input{width:100%;height:50px;border-radius:25px;border:0;background:#fff;color:#202124;padding:0 18px 0 50px;font-size:16px;box-shadow:var(--fab)}
+.search input::placeholder{color:#5f6368}
+.search svg{position:absolute;left:18px;top:15px;width:20px;height:20px;color:#5f6368}
+#results{margin-top:8px;background:#fff;color:#202124;border-radius:16px;box-shadow:var(--fab);overflow:hidden;display:none}
+#results.show{display:block}
+#results button{display:grid;grid-template-columns:36px minmax(0,1fr);align-items:center;column-gap:10px;width:100%;text-align:left;border:0;background:#fff;padding:10px 16px;border-bottom:1px solid #f1f3f4;font-size:15px;color:#202124}
+#results button::before{content:"";grid-row:span 2;width:32px;height:32px;border-radius:50%;background:#f1f3f4 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%235f6368' d='M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7Zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5Z'/%3E%3C/svg%3E") center/18px no-repeat}
+#results button[disabled]{display:block;color:#5f6368}#results button[disabled]::before{display:none}
+#results small{display:block;color:#5f6368;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+</style>
+<div class="search" role="search">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
+  <input id="q" type="search" placeholder="Where to? Search a place" autocomplete="off" enterkeyhint="search">
+  <div id="results"></div>
+</div>
+<style>
+#navBar{position:fixed;top:calc(10px + env(safe-area-inset-top));left:10px;right:10px;z-index:960;display:none;align-items:center;gap:12px;background:#0b6e3c;color:#fff;border-radius:16px;padding:12px 14px;box-shadow:0 6px 20px rgba(0,0,0,.4)}
+body.navigating #navBar{display:flex}body.navigating .search{display:none}
+#navArrow{width:40px;height:40px;flex:none}
+#navBar b{display:block;font-size:22px;line-height:1.15}
+#navBar span{display:block;font-size:15px;line-height:1.3}
+#navBar small{display:block;font-size:13px;opacity:.9;margin-top:2px}
+#navBar>div{flex:1}
+#navEnd{width:40px;height:40px;border-radius:50%;border:0;background:rgba(255,255,255,.18);color:#fff;font-size:22px;flex:none}
+body.navigating #alert{top:calc(110px + env(safe-area-inset-top))}
+body.navigating .top,body.navigating .fabs{top:calc(112px + env(safe-area-inset-top))}
+#routePill{border:0;cursor:pointer;font:inherit;font-size:13px}
+#routePill[hidden]{display:none}
+#toast{position:fixed;left:50%;bottom:calc(var(--tab) + var(--foot) + env(safe-area-inset-bottom) + 84px);transform:translateX(-50%);z-index:1400;background:#323232;color:#fff;border-radius:12px;padding:12px 16px;font-size:14px;max-width:min(92vw,420px);box-shadow:0 6px 20px rgba(0,0,0,.4);display:none}
+#toast.show{display:block}
+.rt{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;width:100%;text-align:left;border:1px solid var(--line);border-radius:14px;padding:12px 14px;background:var(--panel2);color:var(--ink)}
+.rt[aria-pressed=true]{border-color:#8ab4f8;background:#263550}
+.rt b{font-size:18px}.rt .km{color:var(--mute);font-size:14px;align-self:center}
+.rt .ph{grid-column:1/-1;font-size:14px}.rt .tags{grid-column:1/-1;display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}
+.tag{font-size:12px;font-weight:600;padding:3px 8px;border-radius:999px;background:#1e3a2a;color:#81c995}
+.tag.fast{background:#1f3046;color:#8ab4f8}
+</style>
+<div id="navBar" role="status" aria-live="polite">
+  <svg id="navArrow" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path id="navArrowPath" d="M12 20V5M6 11l6-6 6 6"/></svg>
+  <div><b id="navDist"></b><span id="navText"></span><small id="navEta"></small></div>
+  <button id="navEnd" aria-label="End route">×</button>
+</div>
+<div id="toast" role="status" aria-live="polite"></div>
+<div class="top">
+  <span class="pill idle" id="modePill">Not riding</span>
+  <button class="pill on" id="routePill" hidden></button>
+  <span class="pill" id="netPill">Online</span>
+  <span class="pill sync" id="queuePill" hidden></span>
+</div>
+<div class="fabs">
+  <button class="fab" id="styleBtn" aria-label="Map type" title="Map type"><svg viewBox="0 0 24 24" fill="currentColor"><path d="m12 16.5-7.4-5.8L3 12l9 7 9-7-1.6-1.3L12 16.5Zm0-2.6 7.4-5.7L21 7l-9-7-9 7 1.6 1.2L12 13.9Z" transform="translate(0 2.5) scale(1 .9)"/></svg></button>
+  <button class="fab" id="legendBtn" aria-expanded="false" aria-label="Map key" title="Map key"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg></button>
+</div>
+<button class="fab" id="locFab" aria-label="Show my location" title="My location"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4" fill="currentColor"/><circle cx="12" cy="12" r="8"/><path d="M12 1v3M12 20v3M1 12h3M20 12h3"/></svg></button>
+<style>#empty{position:fixed;left:50%;top:45%;transform:translate(-50%,-50%);z-index:800;background:rgba(17,17,17,.9);color:#fff;border-radius:16px;padding:16px 18px;text-align:center;max-width:290px;display:none}#empty.show{display:block}#empty b{display:block;font-size:18px;margin-bottom:4px}#empty span{font-size:14px;color:#bbb}</style>
+<div id="empty" role="status"><b>No potholes reported yet</b><span id="emptySub">Add one with the + button, or connect your database in Data.</span></div>
+<div id="legend" role="note">
+  <b>Map key</b>
+  <div><span class="dot" style="background:var(--deep)"></span>Deep or broken road</div>
+  <div><span class="dot" style="background:var(--med)"></span>Medium</div>
+  <div><span class="dot" style="background:var(--small)"></span>Small</div>
+  <div><span class="dot" style="background:var(--unc)"></span>Unconfirmed (1 report)</div>
+  <div><span class="dot" style="background:var(--med);opacity:.4"></span>Faded: not confirmed for 30+ days</div>
+  <div><span class="grp" style="--c:#fa7b17;display:inline-flex;width:20px;height:20px;font-size:10px;margin:0 12px 0 4px;vertical-align:-5px;box-shadow:0 0 0 3px rgba(250,123,23,.35)">12</span>Group of potholes: tap to zoom in</div>
+  <div><span class="grp" style="--c:#f9ab00;display:inline-flex;width:20px;height:20px;font-size:10px;margin:0 12px 0 4px;vertical-align:-5px;box-shadow:0 0 0 2px #fff,0 0 0 4px #ea4335">8</span>Red ring: mostly small, but has a large one</div>
+</div>
+
+<!-- ===== Alert card ===== -->
+<style>
+#alert{position:fixed;left:10px;right:10px;top:calc(56px + env(safe-area-inset-top));z-index:1200;display:none;border-radius:18px;padding:16px 18px;background:var(--warn);color:#111;box-shadow:0 10px 40px rgba(0,0,0,.5);align-items:center;gap:14px}
+#alert.show{display:flex}
+#alert.deep{background:var(--deep);color:#fff}
+#alert.unc{background:#d7dadd;color:#111}
+#alert svg{width:60px;height:60px;flex:none}
+#alert b{display:block;font-size:26px;line-height:1.1;font-weight:800}
+#alert span{display:block;font-size:15px;margin-top:4px}
+</style>
+<div id="alert" role="alert" aria-live="assertive">
+  <svg viewBox="0 0 64 64" aria-hidden="true"><path d="M18 4 8 60M46 4l10 56" stroke="currentColor" stroke-width="4" fill="none"/><path d="M32 6v8M32 24v8M32 42v8" stroke="currentColor" stroke-width="3" opacity=".5"/><ellipse id="hole" cx="21" cy="38" rx="8" ry="5" fill="currentColor"/><rect id="holeFull" x="12" y="32" width="40" height="12" rx="5" fill="currentColor" style="display:none"/></svg>
+  <div><b id="alertTitle"></b><span id="alertSub"></span></div>
+</div>
+
+<!-- ===== Ride screen ===== -->
+<style>
+#ride{position:fixed;inset:0;z-index:1100;background:#000;color:#fff;display:none;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px}
+#ride.show{display:flex}
+#ride .lbl{font-size:20px;color:#aaa}
+#ride .big{font-size:92px;font-weight:800;line-height:1;margin:6px 0}
+#ride .next{margin-top:16px;font-size:24px;font-weight:700}
+#ride .meta{margin-top:12px;color:#8d8d8d;font-size:15px;max-width:340px}
+#ride .row{display:flex;gap:10px;margin-top:40px;flex-wrap:wrap;justify-content:center}
+#ride button{min-height:54px;padding:0 24px;border-radius:14px;border:1px solid #444;background:#141414;font-weight:700}
+#ride .stop{background:var(--deep);border-color:var(--deep)}
+</style>
+<div id="ride" aria-label="Ride screen">
+  <div class="lbl">next pothole in</div>
+  <div class="big" id="rideDist">--</div>
+  <div class="lbl">metres</div>
+  <div class="next" id="rideNext">No pothole ahead</div>
+  <div class="meta" id="rideRoute" style="color:#81c995;font-size:17px;font-weight:600"></div>
+  <div class="meta" id="rideMeta">Screen stays on while riding. The phone vibrates 100 m before each pothole.</div>
+  <div class="meta" id="autoState" style="margin-top:6px;color:#8ab4f8"></div>
+  <div class="row"><button id="rideMap">Show map</button><button class="stop" id="rideStop">Stop ride</button></div>
+</div>
+
+<!-- ===== Bottom tab bar with + in the middle ===== -->
+<style>
+nav{position:fixed;left:0;right:0;bottom:0;z-index:1000;height:calc(var(--tab) + var(--foot) + env(safe-area-inset-bottom));padding-bottom:calc(var(--foot) + env(safe-area-inset-bottom));background:#202124;border-top:1px solid #303134;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));align-items:center}
+.tab{height:100%;border:0;background:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:12px;font-weight:600;color:var(--mute)}
+.tab svg{width:24px;height:24px;padding:4px 18px;box-sizing:content-box;border-radius:16px;transition:background .15s}
+.tab.active{color:#e8eaed}.tab.active svg{background:#394457;color:#d2e3fc}
+.plus{justify-self:center;width:58px;height:58px;margin-top:-26px;border-radius:18px;border:0;background:#c2e7ff;color:#001d35;font-size:32px;line-height:1;box-shadow:0 4px 12px rgba(0,0,0,.4)}
+</style>
+<nav aria-label="Main">
+  <button class="tab" id="tabRide"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="6" cy="17" r="3.5"/><circle cx="18" cy="17" r="3.5"/><path d="M6 17 10 9h5l3 8M10 9 8 6H5"/></svg><span id="tabRideLabel">Ride</span></button>
+  <button class="tab" id="tabMap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg><span>Me</span></button>
+  <button class="plus" id="tabAdd" aria-label="Add a pothole">+</button>
+  <button class="tab" id="tabData"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3Zm0 0v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg><span>Data</span></button>
+  <button class="tab" id="tabSet"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg><span>Settings</span></button>
+</nav>
+
+<!-- ===== Bottom sheets ===== -->
+<style>
+.scrim{position:fixed;inset:0;z-index:1250;background:rgba(0,0,0,.45);display:none}
+.scrim.show{display:block}
+.sheet{position:fixed;left:0;right:0;bottom:0;z-index:1300;background:var(--panel);border-top:1px solid var(--line);border-radius:22px 22px 0 0;padding:10px 16px calc(18px + env(safe-area-inset-bottom));max-height:85vh;overflow:auto;transform:translateY(105%);transition:transform .22s ease}
+.sheet.open{transform:none}
+.grab{width:32px;height:4px;border-radius:2px;background:#5f6368;margin:2px auto 14px}
+.x{position:absolute;top:12px;right:12px;width:40px;height:40px;border-radius:50%;border:0;background:var(--panel2);color:var(--ink);font-size:22px;line-height:1}
+.sheet h2{font-size:22px;font-weight:500;margin:0 48px 4px 0;letter-spacing:0}
+.sheet h3{font-size:14px;margin:18px 0 8px;color:var(--mute);font-weight:600}
+.card{background:var(--panel2);border:1px solid var(--line);border-radius:14px;padding:12px}
+.btn{min-height:48px;padding:0 18px;border-radius:24px;border:1px solid #5f6368;background:transparent;color:var(--sign);font-weight:500}
+.btn.primary{background:var(--sign);color:#202124;border-color:var(--sign)}
+.btn.wide{width:100%}
+.stack{display:grid;gap:8px}
+.chips{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+@media(max-width:360px){.chips{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.chip{min-height:52px;border-radius:12px;border:1px solid #5f6368;background:transparent;font-weight:500;font-size:14px}
+.chip[aria-pressed=true]{background:#394457;color:#d2e3fc;border-color:#8ab4f8}
+.line{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:54px;border-bottom:1px solid var(--line)}
+.line input[type=checkbox]{width:24px;height:24px;accent-color:var(--sign);flex:none}
+.sheet select,.sheet input[type=url],.sheet textarea{width:100%;min-height:48px;border-radius:12px;border:1px solid var(--line);background:#16181b;padding:10px 12px;font-size:16px}
+.note{font-size:13px;color:var(--mute);margin:6px 0 0}
+.big{font-size:30px;font-weight:800;line-height:1}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.stats .card{text-align:center}
+.stats small{display:block;color:var(--mute);font-size:12px;margin-top:4px}
+.photoBtn{display:flex;align-items:center;justify-content:center;gap:8px}
+#photoPrev{display:none;width:100%;max-height:160px;object-fit:cover;border-radius:12px;margin-top:8px}
+.acts{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 4px}
+.acts::-webkit-scrollbar{display:none}
+.act{flex:none;display:inline-flex;align-items:center;gap:8px;min-height:40px;padding:0 16px;border-radius:20px;border:1px solid #5f6368;background:transparent;color:var(--sign);font-size:14px;font-weight:500;text-decoration:none;white-space:nowrap}
+.act svg{width:18px;height:18px}
+.act.fill{background:var(--sign);color:#202124;border-color:var(--sign)}
+.rows{margin-top:10px;border-top:1px solid var(--line)}
+.rowi{display:grid;grid-template-columns:24px minmax(0,1fr);gap:16px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line);font-size:15px}
+.rowi svg{width:22px;height:22px;color:var(--mute)}
+.rowi small{display:block;color:var(--mute);font-size:12px}
+.sevbar{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:0}
+</style>
+<div class="scrim" id="scrim"></div>
+
+<section class="sheet" id="sheetAdd" aria-label="Add a pothole">
+  <div class="grab"></div><button class="x" data-close aria-label="Close">×</button>
+  <h2>Add a pothole</h2>
+  <p class="note" id="addWhere">Finding your location...</p>
+  <h3>How bad is it?</h3>
+  <div class="chips" data-group="severity"><button class="chip" data-v="small">Small</button><button class="chip" data-v="medium" aria-pressed="true">Medium</button><button class="chip" data-v="deep">Deep</button><button class="chip" data-v="broken">Broken road</button></div>
+  <h3>Where on the road?</h3>
+  <div class="chips" data-group="side"><button class="chip" data-v="left" aria-pressed="true">Left</button><button class="chip" data-v="centre">Centre</button><button class="chip" data-v="right">Right</button><button class="chip" data-v="full">Full width</button></div>
+  <h3>Photo and note (optional)</h3>
+  <label class="btn wide photoBtn">Add a photo<input type="file" id="addPhoto" accept="image/*" capture="environment" hidden></label>
+  <img id="photoPrev" alt="Photo of the pothole">
+  <textarea id="addNote" rows="2" style="margin-top:8px" placeholder="For example: near the bus stop, fills with water"></textarea>
+  <div class="stack" style="margin-top:14px"><button class="btn primary wide" id="addSave">Save pothole</button><button class="btn wide" id="addCancel">Cancel</button></div>
+  <p class="note">New potholes show as unconfirmed until a second report confirms them. Never stop in traffic to add one.</p>
+</section>
+
+<section class="sheet" id="sheetPlace" aria-label="Place">
+  <div class="grab"></div><button class="x" data-close aria-label="Close">×</button>
+  <h2 id="plName">Place</h2>
+  <p class="note" id="plAddr"></p>
+  <div class="acts">
+    <button class="act fill" id="plDir"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M12 2 22 12 12 22 2 12Z"/><path d="M9 14v-3h6M13 9l2 2-2 2"/></svg>Directions</button>
+    <a class="act" id="plG" target="_blank" rel="noopener">Open in Google Maps</a>
+  </div>
+</section>
+
+<section class="sheet" id="sheetRoute" aria-label="Choose a route">
+  <div class="grab"></div><button class="x" data-close aria-label="Close">×</button>
+  <h2 id="rtTitle">Routes</h2>
+  <p class="note" id="rtFrom"></p>
+  <div class="stack" id="rtList" style="margin-top:10px"></div>
+  <div class="acts">
+    <button class="act fill" id="rtGo">Start ride</button>
+    <button class="act" id="rtSim">Simulate this route</button>
+    <a class="act" id="rtG" target="_blank" rel="noopener">Voice turns in Google Maps</a>
+    <button class="act" id="rtClear">Clear route</button>
+  </div>
+  <p class="note" id="rtNote">RoadGuard warns you only about potholes on your route. Pothole counts include potholes within 10 m of the road line.</p>
+</section>
+
+<section class="sheet" id="sheetPrivacy" aria-label="What RoadGuard shares">
+  <div class="grab"></div><button class="x" data-close aria-label="Close">×</button>
+  <h2>What RoadGuard shares</h2>
+  <div style="font-size:15px;line-height:1.5">
+    <p style="margin:10px 0"><b>Stays on your phone:</b> your live location, your routes and your home area. They are never uploaded.</p>
+    <p style="margin:10px 0"><b>Shared with all riders:</b> potholes you report (place, size, photo, note) and your "Still here" or "Gone" taps.</p>
+    <p style="margin:10px 0"><b>Shared only if you allow it below:</b> after each ride, the place, time and speed where your phone felt a jolt, so the map can find potholes by itself.</p>
+    <p style="margin:10px 0"><b>Never collected:</b> your name, phone number, email or contacts. Each phone sends only a random code, so one person cannot confirm or delete a pothole alone.</p>
+  </div>
+  <div class="line"><span>Share jolts automatically</span><input type="checkbox" id="privJolts" checked></div>
+  <button class="btn primary wide" id="privOk" style="margin-top:14px">OK</button>
+</section>
+
+<section class="sheet" id="sheetInfo" aria-label="Pothole details">
+  <div class="grab"></div><button class="x" data-close aria-label="Close">×</button>
+  <h2 id="infoTitle">Pothole</h2>
+  <p class="note" id="infoMeta" style="font-size:14px"></p>
+  <div class="acts">
+    <a class="act fill" id="infoDir" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7Zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5Z"/></svg>Open in Google Maps</a>
+    <button class="act" id="infoShare"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="m8.2 10.8 7.6-4.4M8.2 13.2l7.6 4.4"/></svg><span>Share</span></button>
+    <button class="act" id="infoStill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m5 12 5 5 9-10"/></svg><span>Still here</span></button>
+    <button class="act" id="infoGone"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M6 6l12 12M18 6 6 18"/></svg><span>Gone / repaired</span></button>
+  </div>
+  <div class="rows">
+    <div class="rowi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 3 4 21M17 3l3 18M12 4v3M12 11v3M12 18v2"/></svg><div><span id="infoSide">-</span><small>Position on the road</small></div></div>
+    <div class="rowi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5M16 4.5a3.5 3.5 0 0 1 0 7M21.5 20c-.5-2.4-1.8-4-3.6-4.9"/></svg><div><span id="infoConf">-</span><small>Reports</small></div></div>
+    <div class="rowi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21s7-6.2 7-12a7 7 0 0 0-14 0c0 5.8 7 12 7 12Z"/><circle cx="12" cy="9" r="2.5"/></svg><div><span id="infoDist">-</span><small>From you</small></div></div>
+    <div class="rowi" id="infoNoteRow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg><div><span id="infoNote" style="font-size:14px"></span></div></div>
+  </div>
+</section>
+
+<style>
+.mts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:8px}
+.mt{border:0;background:none;color:var(--ink);font-size:14px;display:grid;gap:8px;justify-items:center;padding:0}
+.mt i{display:block;width:100%;aspect-ratio:1.4;border-radius:14px;border:2px solid transparent}
+.mt[aria-pressed=true] i{border-color:var(--sign)}.mt[aria-pressed=true]{color:var(--sign)}
+.mt[data-style=clean] i{background:linear-gradient(118deg,transparent 46%,#fff 46% 51%,transparent 51%),linear-gradient(28deg,transparent 60%,#ffe8a3 60% 66%,transparent 66%),linear-gradient(#f2efe9,#e9e5dc)}
+.mt[data-style=detailed] i{background:linear-gradient(118deg,transparent 46%,#fff 46% 50%,transparent 50%),linear-gradient(28deg,transparent 58%,#f7c88a 58% 64%,transparent 64%),radial-gradient(circle at 25% 70%,#cde6b7 0 18%,transparent 19%),linear-gradient(#f1eee8,#e4dfd4)}
+</style>
+<section class="sheet" id="sheetType" aria-label="Map type">
+  <div class="grab"></div><button class="x" data-close aria-label="Close">×</button>
+  <h2>Map type</h2>
+  <div class="mts">
+    <button class="mt" data-style="clean"><i></i>Default</button>
+    <button class="mt" data-style="detailed"><i></i>Detailed (village roads)</button>
+  </div>
+  <p class="note" style="margin-top:14px">If a map does not load on this phone, the app switches to a backup map by itself.</p>
+</section>
+
+<style>
+.det{display:grid;grid-template-columns:14px minmax(0,1fr) auto;gap:12px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}
+.det i{width:12px;height:12px;border-radius:50%;border:1.5px solid #fff}
+.det b{font-weight:500}.det small{display:block;color:var(--mute);font-size:12px}
+.det .tag{display:inline-block;font-size:11px;padding:1px 7px;border-radius:9px;background:#3c4043;color:#e8eaed;margin-left:6px}
+.det button{min-width:44px;min-height:44px;border-radius:50%;border:0;background:var(--panel2);color:var(--ink);font-size:18px}
+</style>
+<section class="sheet" id="sheetDetect" aria-label="Auto-detected potholes">
+  <div class="grab"></div><button class="x" data-close aria-label="Close">×</button>
+  <h2>Auto-detected potholes</h2>
+  <p class="note" id="detNote"></p>
+  <div id="detList"></div>
+  <div class="stack" style="margin-top:14px">
+    <button class="btn primary wide" id="detUpload">Add to map</button>
+    <button class="btn wide" id="detClear">Delete all</button>
+  </div>
+  <p class="note">Tap a row to see it on the map. Delete jolts that were speed breakers, railway crossings or your own movement. "Add to map" adds them as your own reports.</p>
+</section>
+
+<section class="sheet" id="sheetSetup" aria-label="Set up your area">
+  <div class="grab"></div><button class="x" data-close aria-label="Close">×</button>
+  <div style="display:flex;align-items:center;gap:12px;margin:2px 0 12px"><img src="icon-192.png" alt="" width="52" height="52" style="border-radius:14px"><div><div style="font-size:21px;font-weight:700;letter-spacing:.2px">RoadGuard</div><div class="note" style="margin:2px 0 0">Know the pothole before you hit it.</div></div></div>
+  <h2>Where do you ride most?</h2>
+  <p class="note">RoadGuard saves the map and potholes of your area on this phone, so it works even with no internet. Your area is kept only on this phone.</p>
+  <div class="stack" style="margin-top:12px">
+    <input type="search" id="homeQ" placeholder="Your city, town or village (e.g. Pune)" autocomplete="off" style="width:100%;min-height:48px;border-radius:12px;border:1px solid var(--line);background:#16181b;padding:10px 12px;font-size:16px;color:var(--ink)">
+    <div id="homeResults"></div>
+    <button class="btn" id="homeHere">Use my current location</button>
+  </div>
+  <p class="note" id="homeChosen" style="margin-top:12px;color:var(--ink)"></p>
+  <h3>How much map to keep offline?</h3>
+  <div class="chips" data-group="homeSize" style="grid-template-columns:1fr 1fr"><button class="chip" data-v="town" aria-pressed="true">My town (10 km)</button><button class="chip" data-v="district">My district (25 km)</button></div>
+  <p class="note" id="homeSizeNote"></p>
+  <div class="stack" style="margin-top:14px">
+    <button class="btn primary wide" id="homeGo" disabled>Save my area and start</button>
+    <button class="btn wide" id="homeSkip">Skip for now</button>
+  </div>
+</section>
+
+<section class="sheet" id="sheetData" aria-label="Data">
+  <div class="grab"></div><button class="x" data-close aria-label="Close">×</button>
+  <h2>Pothole data</h2>
+  <p class="note" id="dataNote">Showing sample potholes (made-up data for testing).</p>
+  <div class="stats" style="margin-top:12px">
+    <div class="card"><div class="big" id="stTotal">0</div><small>potholes</small></div>
+    <div class="card"><div class="big" id="stConf">0</div><small>confirmed</small></div>
+    <div class="card"><div class="big" id="stQueue">0</div><small>waiting to upload</small></div>
+  </div>
+  <h3>Shared database (all riders)</h3>
+  <p class="note" id="serverNote">Connecting...</p>
+  <p class="note">Every pothole added with +, found by auto-detect, confirmed or marked gone is sent here and shows on every rider's phone within a minute. Google Form reports are added too.</p>
+  <div class="stack">
+    <button class="btn" id="refreshBtn">Refresh now</button>
+    <details style="margin-top:4px"><summary class="note" style="cursor:pointer">Use a different database (advanced)</summary>
+      <div class="stack" style="margin-top:8px">
+        <input type="url" id="serverUrl" placeholder="Web app link ending in /exec (leave empty for the built-in one)">
+        <button class="btn" id="serverSave">Save and load</button>
+      </div>
+    </details>
+  </div>
+  <h3>My area</h3>
+  <p class="note" id="homeNote">Not set.</p>
+  <button class="btn wide" id="homeChange" style="margin-top:8px">Change my area</button>
+  <h3>Offline</h3>
+  <p class="note">The latest pothole list is saved on this phone, so alerts work without internet. Potholes you add offline upload automatically when you are back online.</p>
+  <p class="note" id="offlineNote">Pilot zone map not saved yet.</p>
+  <button class="btn wide" id="offlineBtn" style="margin-top:8px">Save map for offline (about 10 MB)</button>
+  <p class="note" id="wideNote" style="margin-top:12px">Wider area not saved yet.</p>
+  <button class="btn wide" id="wideBtn" style="margin-top:8px">Save whole district for offline (25 km)</button>
+  <p class="note" id="storageNote" style="margin-top:10px"></p>
+  <h3>Other options</h3>
+  <div class="stack">
+    <label class="btn photoBtn">Load a CSV file instead<input type="file" id="csvFile" accept=".csv,text/csv" hidden></label>
+    <button class="btn" id="exportBtn">Download potholes I added (CSV)</button>
+    <button class="btn" id="sampleBtn">Show demo data (made up)</button>
+  </div>
+  <h3>Auto-detected potholes</h3>
+  <p class="note">Potholes your phone felt while riding. Check them before they are added to the map.</p>
+  <button class="btn wide" id="detOpen" style="margin-top:8px">Review auto-detected potholes</button>
+  <h3>Public base data</h3>
+  <p class="note" id="histNote">BBMP Fix My Street pothole reports from Bengaluru (May-June 2022), one 3 km area. Repaired complaints removed; reports within 15 m merged. Many may have been fixed since.</p>
+  <div class="stack">
+    <button class="btn" id="histBtn">Hide public base data</button>
+    <button class="btn" id="histGo">Go to the base data area</button>
+    <button class="btn" id="goneReset">Show potholes I marked gone</button>
+  </div>
+</section>
+
+<section class="sheet" id="sheetSet" aria-label="Settings">
+  <div class="grab"></div><button class="x" data-close aria-label="Close">×</button>
+  <h2>Settings</h2>
+  <div class="line"><span>Night or rain mode<br><small class="note">Warns at least 150 m ahead instead of 100 m (more at high speed)</small></span><input type="checkbox" id="night"></div>
+  <div class="line"><span>Auto-detect potholes<br><small class="note">Phone in a handlebar mount finds potholes from jolts while you ride</small></span><input type="checkbox" id="autoDetect" checked></div>
+  <div class="line"><span>Share jolts automatically<br><small class="note">After each ride, jolts go to the shared map. A pothole appears for everyone when 2 rides feel the same spot.</small></span><input type="checkbox" id="autoSend" checked></div>
+  <div class="line"><span>Voice alerts<br><small class="note" id="voiceNote">Backup to vibration</small></span><input type="checkbox" id="voice" checked></div>
+  <div class="line"><span>Dark ride screen<br><small class="note">Big distance, saves battery</small></span><input type="checkbox" id="rideScreen" checked></div>
+  <button class="btn wide" id="privOpen" style="margin-top:14px">Privacy: what RoadGuard shares</button>
+  <h3>Not hearing or feeling warnings?</h3>
+  <button class="btn wide" id="alertTest">Test voice and vibration</button>
+  <p class="note" id="alertDiag" style="white-space:pre-line"></p>
+  <h3>Voice</h3>
+  <div class="stack">
+    <select id="vStyle" aria-label="Speaking style">
+      <option value="en-firm">English, short and firm</option>
+      <option value="en-calm">English, calm</option>
+      <option value="hi-friend">Hindi, friendly (bhai, dheere)</option>
+      <option value="hi-calm">Hindi, calm</option>
+    </select>
+    <select id="vPick" aria-label="Voice on this phone"></select>
+    <div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px">
+      <label class="note">Pitch <output id="vPitchV"></output><input id="vPitch" type="range" min="0.5" max="1.3" step="0.05" style="width:100%;accent-color:#8ab4f8"></label>
+      <label class="note">Pace <output id="vRateV"></output><input id="vRate" type="range" min="0.7" max="1.4" step="0.05" style="width:100%;accent-color:#8ab4f8"></label>
+    </div>
+    <button class="btn" id="vTry">Try this voice</button>
+    <p class="note" id="vNote"></p>
+  </div>
+  <h3>Clean map key</h3>
+  <p class="note" id="cartoNote">The Clean (Google-like) map comes from CARTO. A key is already built into the app; paste your own only if you want to replace it.</p>
+  <div class="stack">
+    <input type="url" id="cartoKey" placeholder="Optional: your own CARTO key" autocomplete="off" style="width:100%;min-height:48px;border-radius:12px;border:1px solid var(--line);background:#16181b;padding:10px 12px;font-size:16px">
+    <button class="btn" id="cartoSave">Save key</button>
+  </div>
+  <h3>Test without riding</h3>
+  <div class="stack">
+    <select id="simSpeed"><option value="20">Simulated speed: 20 km/h</option><option value="30" selected>Simulated speed: 30 km/h</option><option value="45">Simulated speed: 45 km/h</option></select>
+    <button class="btn" id="simBtn">Start simulated ride</button>
+    <button class="btn" id="hereBtn">Move demo potholes to my area</button>
+  </div>
+  <h3>Install as an app</h3>
+  <button class="btn primary wide" id="installBtn" hidden>Install RoadGuard</button>
+  <p class="note">Or in Chrome, open the menu and tap "Add to Home screen" or "Install app".</p>
+  <h3>Map style</h3>
+  <p class="note">Clean map: simple, like Google Maps. Detailed map: shows more village roads, tracks and small lanes, better for rural areas. Switch with the button at the top of the map.</p>
+  <h3>Tips</h3>
+  <p class="note">Press and hold anywhere on the map to add a pothole at that spot. Tap a pothole to see details and directions.</p>
+</section>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="base-data.js"></script>
+<script>
+{
+const el = id => document.getElementById(id);
+const DEVICE = (() => { let v = null; try{ v = JSON.parse(localStorage.getItem('pr_dev')); }catch(e){}
+  if(!v){ const a = new Uint8Array(8); crypto.getRandomValues(a); v = [...a].map(x => x.toString(16).padStart(2,'0')).join(''); try{ localStorage.setItem('pr_dev', JSON.stringify(v)); }catch(e){} }
+  return v; })();
+const store = { get(k,d){ try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; }catch(e){ return d; } },
+                set(k,v){ try{ localStorage.setItem(k, JSON.stringify(v)); return true; }catch(e){ return false; } } };
+
+/* ---------- settings ---------- */
+let home = store.get('pr_home', null);   // {name, lat, lng, size:'town'|'district'} chosen at first start; kept only on this phone
+const wideR = () => home && home.size === 'town' ? 10000 : 25000;
+const wideZmax = () => home && home.size === 'town' ? 15 : 14;
+const WIDE_RADIUS_M = 25000;   // district-size offline map
+const ALERT_M = 100, ALERT_NIGHT_M = 150, REMIND_M = 40, CONE_DEG = 35, ZONE_RADIUS_M = 3000, REFRESH_MS = 60*1000;   // check the shared database every minute
+const SEV_RANK = {small:1, medium:2, deep:3};
+['night','voice','rideScreen','simSpeed','autoSend'].forEach(id => {
+  const s = store.get('pr_set_'+id, null), x = el(id);
+  if(s !== null){ if(x.type==='checkbox') x.checked = s; else x.value = s; }
+  x.addEventListener('change', () => store.set('pr_set_'+id, x.type==='checkbox' ? x.checked : x.value));
+});
+
+/* ---------- geo helpers ---------- */
+const R = 6371000, rad = d => d*Math.PI/180, deg = r => r*180/Math.PI;
+const dist = (a,b) => { const x = rad(b.lng-a.lng)*Math.cos(rad((a.lat+b.lat)/2)), y = rad(b.lat-a.lat); return Math.sqrt(x*x+y*y)*R; };
+const bearing = (a,b) => { const y = Math.sin(rad(b.lng-a.lng))*Math.cos(rad(b.lat)), x = Math.cos(rad(a.lat))*Math.sin(rad(b.lat))-Math.sin(rad(a.lat))*Math.cos(rad(b.lat))*Math.cos(rad(b.lng-a.lng)); return (deg(Math.atan2(y,x))+360)%360; };
+const offset = (c,e,n) => ({lat:c.lat+deg(n/R), lng:c.lng+deg(e/(R*Math.cos(rad(c.lat))))});
+const angDiff = (a,b) => { const d = Math.abs(a-b)%360; return d>180 ? 360-d : d; };
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fresh = h => { if(h < 1) return 'less than an hour ago'; const n = h < 24 ? Math.round(h) : Math.round(h/24), u = h < 24 ? 'hour' : 'day'; return `${n} ${u}${n===1?'':'s'} ago`; };
+const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+
+/* ---------- data ---------- */
+const HAS_BASE = typeof BASE_DATA === 'object' && BASE_DATA && Array.isArray(BASE_DATA.rows);
+let centre = store.get('pr_centre2', HAS_BASE ? BASE_DATA.centre : {lat:18.5204, lng:73.8567});   // demo area of the public base data
+let showHist = store.get('pr_hist', true);
+// Public base data (BBMP Fix My Street, 2022): shown as a separate layer under your own live data
+const HIST = !HAS_BASE ? [] : (() => {
+  const age = (Date.now() - new Date(BASE_DATA.reported).getTime())/36e5, SEV = ['small','medium','deep'];
+  return BASE_DATA.rows.map((r,i) => ({id:'b'+i, lat:r[0], lng:r[1], severity:SEV[r[2]], side:'centre',
+    status:'confirmed', conf:r[3], last:age, hist:true,
+    note:`BBMP Fix My Street, May-Jun 2022. ${BASE_DATA.wards[r[4]]}${BASE_DATA.roads[r[5]] ? ', '+BASE_DATA.roads[r[5]] : ''}. Size: ${r[6]}. May have been repaired since.`}));
+})();
+// demo ride along a real stretch with several reported potholes (HBR Layout)
+const HIST_ROUTE = [{lat:13.03440,lng:77.63380},{lat:13.03505,lng:77.63495},{lat:13.03555,lng:77.63650},{lat:13.03562,lng:77.63770}];
+const routeShape = [[0,0],[0,400],[0,800],[350,800],[700,800],[700,1100],[700,1400]];
+const sampleShape = [
+  {e:4,n:180,severity:'medium',side:'left',status:'confirmed',last:2,conf:9},
+  {e:-3,n:420,severity:'deep',side:'right',status:'confirmed',last:1,conf:14},
+  {e:0,n:650,severity:'small',side:'centre',status:'confirmed',last:20,conf:4},
+  {e:180,n:803,severity:'deep',side:'full',status:'confirmed',last:3,conf:11},
+  {e:420,n:797,severity:'medium',side:'left',status:'unconfirmed',last:0.5,conf:1},
+  {e:560,n:802,severity:'medium',side:'right',status:'repaired',last:30,conf:6},
+  {e:703,n:980,severity:'deep',side:'left',status:'confirmed',last:5,conf:8},
+  {e:697,n:1250,severity:'medium',side:'centre',status:'confirmed',last:4,conf:7}];
+// Shared RoadGuard database (Google Sheet web app): every phone reads and writes the same list
+const BUILTIN_SERVER = 'https://script.google.com/macros/s/AKfycbyBEEFcLZCeoH-sYj1QHnuiAB-GzKREPmeQStzs_fEKdYgLswr4cAjpbopEIhIlFDo3/exec';
+let server = store.get('pr_server', '') || BUILTIN_SERVER, source = store.get('pr_src3', 'none');
+let base = [], route = [], mine = store.get('pr_mine', []), queue = store.get('pr_queue', []);
+function sample(){ route = routeShape.map(([e,n]) => offset(centre,e,n)); return sampleShape.map((p,i) => ({id:'s'+i, ...offset(centre,p.e,p.n), severity:p.severity, side:p.side, status:p.status, last:p.last, conf:p.conf})); }
+function loadBase(){
+  const saved = store.get('pr_data', null);
+  if(source !== 'sample' && saved && saved.list && saved.list.length){
+    const age = (Date.now()-saved.at)/36e5;
+    base = saved.list.map(p => ({...p, last:p.last + age})); if(!riding) route = [];
+    el('dataNote').textContent = `${saved.list.length} potholes from ${source}, saved on this phone ${fresh(age)}.`;
+  } else if(source === 'sample'){ base = sample(); el('dataNote').textContent = 'Showing demo potholes (made-up data for testing).'; }
+  else { source = 'none'; base = []; if(!riding) route = []; el('dataNote').textContent = histOn() ? `Showing ${HIST.length} potholes from public BBMP data (2022). Your own reports appear on top.` : server ? 'No potholes in your database yet.' : 'No potholes yet. Connect your Google Sheet below, or add one with +.'; }
+}
+// my own unsynced potholes still show on the map until the server has them
+const histOn = () => showHist && source !== 'sample' && HIST.length > 0;
+let gone = new Set(store.get('pr_gone', []));   // potholes this phone marked "gone / repaired"
+const STALE_H = 30*24;                            // not confirmed for 30 days: shown faded
+const isStale = p => !p.hist && p.last > STALE_H;
+const allPotholes = () => (histOn() ? HIST : []).concat(base)
+  .concat(queue.filter(m => !m.action).map(m => ({...m, status:'unconfirmed', conf:1, last:(Date.now()-m.time)/36e5})))
+  .filter(p => !gone.has(p.id) && p.status !== 'repaired');
+
+/* ---------- map ---------- */
+const map = L.map('map', {zoomControl:false, preferCanvas:true, renderer:L.canvas({padding:.5, tolerance:9}), tapTolerance:20, zoomSnap:0.5, wheelPxPerZoomLevel:90}).setView([centre.lat,centre.lng], 15);
+const RETINA = (window.devicePixelRatio || 1) > 1 ? '@2x' : '';
+let mapStyle = store.get('pr_style', 'clean');   // clean = Google-like (CARTO, needs a free key), detailed = OpenStreetMap standard
+const BUILTIN_CARTO_KEY = 'cb1_5rva_1_7b1a08795afdef1962694c51';   // free CARTO basemaps key for this app
+let cartoKey = store.get('pr_carto', '') || BUILTIN_CARTO_KEY;
+// Map sources, tried in order. If one does not load on this phone (blocked, down, key problem),
+// the app switches to the next one by itself, so the map never stays blank.
+const PROVIDERS = {
+  carto:{url:(z,x,y) => `https://${'abcd'[(x+y)%4]}.basemaps.cartocdn.com/rastertiles/voyager/${z}/${x}/${y}${RETINA}.png?key=${encodeURIComponent(cartoKey)}`, px:RETINA?512:256},
+  osm:  {url:(z,x,y) => `https://tile.openstreetmap.org/${z}/${x}/${y}.png`, px:256},
+  esri: {url:(z,x,y) => `https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/${z}/${y}/${x}`, px:256}
+};
+const tileFailed = new Set(), tileStat = {carto:{ok:0,err:0}, osm:{ok:0,err:0}, esri:{ok:0,err:0}};
+const tileOrder = () => mapStyle === 'detailed' ? ['osm','esri','carto'] : ['carto','osm','esri'];
+const provider = () => tileOrder().find(p => !tileFailed.has(p)) || tileOrder()[0];
+const useCarto = () => provider() === 'carto';
+const tileUrl = (z,x,y) => PROVIDERS[provider()].url(z,x,y);
+let switchTimer = null;
+function tileResult(p, ok){
+  const st = tileStat[p]; ok ? st.ok++ : st.err++;
+  if(!ok && navigator.onLine && st.ok === 0 && st.err >= 6 && !tileFailed.has(p) && tileFailed.size < 2){
+    tileFailed.add(p); clearTimeout(switchTimer);
+    switchTimer = setTimeout(() => { applyStyle(); }, 300);   // redraw with the next map source
+  }
+}
+const FallbackTiles = L.GridLayer.extend({
+  createTile(c, done){
+    const prov = provider(), cv = document.createElement('canvas'), px = PROVIDERS[prov].px;
+    cv.width = cv.height = px; const ctx = cv.getContext('2d');
+    const tryLevel = k => {                       // k = how many zoom levels up we borrow from
+      if(k > 6 || c.z - k < 0){ done(null, cv); return; }
+      const f = 2**k, img = new Image();
+      img.crossOrigin = 'anonymous';   // lets the service worker save each piece you see, for offline use
+      img.onload = () => {
+        if(k === 0) tileResult(prov, true);
+        const part = img.width / f, sx = (c.x % f) * part, sy = (c.y % f) * part;
+        ctx.imageSmoothingEnabled = true;
+        ctx.drawImage(img, sx, sy, part, part, 0, 0, px, px);
+        done(null, cv);
+      };
+      img.onerror = () => { if(k === 0) tileResult(prov, false); tryLevel(k + 1); };
+      img.src = PROVIDERS[prov].url(c.z - k, Math.floor(c.x / f), Math.floor(c.y / f));
+    };
+    tryLevel(0);
+    return cv;
+  }
+});
+const baseTiles = new FallbackTiles({maxZoom:19, attribution:'&copy; OpenStreetMap contributors &copy; CARTO &middot; Esri'}).addTo(map);
+map.setMaxZoom(19); map.setMinZoom(5);
+const layer = L.layerGroup().addTo(map);
+let zone = null, rider = null;
+const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const colourOf = p => p.status==='repaired' ? css('--ok') : p.status==='unconfirmed' ? css('--unc') : css('--'+(p.severity==='deep'||p.side==='full'?'deep':p.severity==='medium'?'med':'small'));
+function draw(){
+  layer.clearLayers();
+  if(zone) map.removeLayer(zone);
+  zone = L.circle([centre.lat,centre.lng], {radius:ZONE_RADIUS_M, color:'#444', weight:1.5, dashArray:'6 6', fill:false, interactive:false}).addTo(map);
+  if(route.length) L.polyline(route.map(p => [p.lat,p.lng]), {color:'#1a73e8', weight:4, opacity:.45, dashArray:'6 8'}).addTo(layer);
+  const all = allPotholes();
+  if(map.getZoom() < GROUP_BELOW_ZOOM && all.length > 30) drawGroups(all);
+  else all.forEach(addDot);
+  el('empty').classList.toggle('show', all.length === 0 && !riding);
+  el('emptySub').textContent = !navigator.onLine && !all.length ? 'You are offline and no pothole list is saved on this phone yet.' : 'Add one with the + button, or connect your database in Data.';
+  el('stTotal').textContent = all.length;
+  el('stConf').textContent = all.filter(p => p.status==='confirmed' || p.status==='worsening').length;
+  el('stQueue').textContent = queue.length;
+  el('queuePill').hidden = !queue.length;
+  el('queuePill').textContent = `${queue.length} to upload`;
+}
+
+/* numbered circles when zoomed out: potholes grouped on a 48 px screen grid */
+const GROUP_BELOW_ZOOM = 16;
+function drawGroups(all){
+  const z = map.getZoom(), G = 56;
+  // 1) grid groups in screen pixels
+  const cells = new Map();
+  all.forEach(p => {
+    const pt = map.project([p.lat,p.lng], z), k = Math.floor(pt.x/G)+':'+Math.floor(pt.y/G);
+    const c = cells.get(k) || {list:[], x:0, y:0}; c.list.push(p); c.x += pt.x; c.y += pt.y; cells.set(k, c);
+  });
+  let groups = [...cells.values()].map(c => ({list:c.list, x:c.x/c.list.length, y:c.y/c.list.length}));
+  const sizeOf = n => n === 1 ? 8 : Math.round(Math.min(46, 24 + Math.log2(n)*4));
+  // 2) merge circles that would overlap on screen (as Google's clusterer does)
+  for(let again = true, guard = 0; again && guard < 8; guard++){
+    again = false;
+    groups.sort((a,b) => b.list.length - a.list.length);
+    for(let a = 0; a < groups.length; a++){ const A = groups[a]; if(!A) continue;
+      for(let b = a+1; b < groups.length; b++){ const B = groups[b]; if(!B) continue;
+        const need = (sizeOf(A.list.length) + sizeOf(B.list.length))/2 + 14;
+        if(Math.hypot(A.x-B.x, A.y-B.y) < need){
+          const n = A.list.length + B.list.length;
+          A.x = (A.x*A.list.length + B.x*B.list.length)/n; A.y = (A.y*A.list.length + B.y*B.list.length)/n;
+          A.list = A.list.concat(B.list); groups[b] = null; again = true;
+        }
+      }
+    }
+    groups = groups.filter(Boolean);
+  }
+  // 3) draw: colour shows how bad the group is on average (red = mostly large potholes)
+  groups.forEach(g => {
+    const n = g.list.length;
+    if(n === 1){ addDot(g.list[0]); return; }
+    const avg = g.list.reduce((t,p) => t + (p.side==='full' ? 3 : SEV_RANK[p.severity]), 0)/n;
+    const anyBig = g.list.some(p => p.side==='full' || p.severity==='deep');
+    const col = css(avg >= 2.35 ? '--deep' : avg >= 1.6 ? '--med' : '--small'), size = sizeOf(n);
+    const ll = map.unproject([g.x, g.y], z);
+    L.marker(ll, {icon:L.divIcon({className:'', iconSize:[size,size], iconAnchor:[size/2,size/2],
+      html:`<div class="grp" style="--c:${col};${anyBig && avg < 1.6 ? '--r:'+css('--deep')+';' : ''}width:${size}px;height:${size}px;font-size:${n>=100?12:13}px">${n>=1000 ? (n/1000).toFixed(1)+'k' : n}</div>`}), keyboard:false, title:`${n} potholes`})
+     .on('click', () => map.flyToBounds(L.latLngBounds(g.list.map(p => [p.lat,p.lng])).pad(0.15), {maxZoom:17, duration:.6}))
+     .addTo(layer);
+  });
+}
+function addDot(p){
+  const stale = isStale(p);
+  L.circleMarker([p.lat,p.lng], {radius:(3.5+SEV_RANK[p.severity]*1.2)*0.6, color:'#fff', weight:1.2, opacity:stale?.5:1, fillColor:colourOf(p), fillOpacity:stale?.4:1})
+   .on('click', () => openInfo(p)).addTo(layer);
+}
+/* selected pothole: a Google-style pin while its card is open */
+let pinMarker = null;
+function selectPin(p){
+  if(pinMarker){ map.removeLayer(pinMarker); pinMarker = null; }
+  if(!p) return;
+  pinMarker = L.marker([p.lat,p.lng], {interactive:false, zIndexOffset:900, icon:L.divIcon({className:'', iconSize:[30,42], iconAnchor:[15,41],
+    html:`<svg class="pin" viewBox="0 0 30 42"><path d="M15 41S2 25.6 2 15a13 13 0 0 1 26 0c0 10.6-13 26-13 26Z" fill="${colourOf(p)}" stroke="#fff" stroke-width="2"/><circle cx="15" cy="15" r="5" fill="#fff"/></svg>`})}).addTo(map);
+}
+map.on('zoomend', () => { if(!riding) draw(); });
+
+/* ---------- save the pilot zone map for offline use ---------- */
+function zoneTiles(z, radius = ZONE_RADIUS_M){
+  const n = 2**z, toX = lng => Math.floor((lng+180)/360*n),
+        toY = lat => { const r = rad(lat); return Math.floor((1 - Math.log(Math.tan(r) + 1/Math.cos(r))/Math.PI)/2*n); };
+  const ne = offset(centre, radius, radius), sw = offset(centre, -radius, -radius), out = [];
+  for(let x = toX(sw.lng); x <= toX(ne.lng); x++) for(let y = toY(ne.lat); y <= toY(sw.lat); y++) out.push(tileUrl(z,x,y));
+  return out;
+}
+let saving = false, wideRun = false, cancelSave = false;
+const SAVED = 'pr-saved-v1';                       // maps you chose to save: kept separately, never trimmed
+const MB_PER_PIECE = () => RETINA ? 0.062 : 0.026;  // measured average size of one map piece
+const piecesFor = wide => wide ? [9,10,11,12,13,14,15].filter(z => z <= wideZmax()).reduce((a,z) => a + zoneTiles(z, wideR()).length, 0)
+                               : [11,12,13,14,15,16].reduce((a,z) => a + zoneTiles(z).length, 0);
+const mbText = mb => mb >= 10 ? Math.round(mb) + ' MB' : mb.toFixed(1) + ' MB';
+async function protectStorage(){   // ask the phone not to clear the saved maps when space runs low
+  try{ if(navigator.storage && navigator.storage.persist){ if(await navigator.storage.persisted()) return true; return await navigator.storage.persist(); } }catch(e){}
+  return false;
+}
+async function saveOffline(zmax, quiet, wide){
+  if(saving || !navigator.onLine) return;
+  if(!useCarto()){   // OpenStreetMap's rules do not allow bulk downloads; areas you look at are still kept
+    if(!quiet) el('offlineNote').textContent = 'Saving a whole area works with the Default map only. Areas you have looked at are still kept for offline use.';
+    return;
+  }
+  saving = true; protectStorage().then(storageNote);
+  const urls = [];
+  if(wide) for(let z = 9; z <= wideZmax(); z++) urls.push(...zoneTiles(z, wideR()));   // whole town or district: main and village roads
+  else for(let z = 11; z <= zmax; z++) urls.push(...zoneTiles(z));
+  let doneN = 0, failed = 0, i = 0, bytes = 0, cache = null;
+  try{ cache = await caches.open(SAVED); }catch(e){}
+  wideRun = !!wide; cancelSave = false;
+  const one = async u => {
+    if(cache){ const hit = await cache.match(u); if(hit){ bytes += Number(hit.headers.get('content-length')) || MB_PER_PIECE()*1048576; return; } }   // already saved: no download
+    const r = await fetch(u, {mode:'cors'});
+    if(!r.ok){ failed++; return; }
+    const buf = await r.clone().arrayBuffer(); bytes += buf.byteLength;
+    if(cache) await cache.put(u, new Response(buf, {headers:{'content-type': r.headers.get('content-type') || 'image/png', 'content-length': String(buf.byteLength)}}));
+  };
+  const worker = async () => { while(i < urls.length && !cancelSave){ const u = urls[i++]; try{ await one(u); }catch(e){ failed++; } doneN++;
+    if(wide && doneN % 10 === 0) el('wideNote').textContent = `Saving district map: ${doneN} of ${urls.length} (${Math.round(doneN/urls.length*100)}%), ${mbText(bytes/1048576)} so far`;
+    else if(!quiet && doneN % 10 === 0) el('offlineNote').textContent = `Saving map: ${doneN} of ${urls.length} pieces, ${mbText(bytes/1048576)}...`; } };
+  await Promise.all([worker(), worker(), worker(), worker()]);
+  saving = false;
+  const size = bytes/1048576;
+  if(wide){
+    const stopped = cancelSave; wideRun = false; cancelSave = false; wideLabel();
+    if(!stopped && failed < urls.length/2) store.set('pr_offline_wide', {at:Date.now(), mb:size, n:urls.length, r:wideR(), lat:centre.lat, lng:centre.lng});
+    offlineNote(); if(stopped) el('wideNote').textContent = `Stopped. ${doneN} of ${urls.length} pieces (${mbText(size)}) were saved and will still work offline.`;
+    return;
+  }
+  if(failed < urls.length/2) store.set('pr_offline', {lat:centre.lat, lng:centre.lng, zmax:Math.max(zmax, (store.get('pr_offline',{}).zmax||0)), at:Date.now(), style:mapStyle, mb:size});
+  offlineNote();
+}
+function wideLabel(){ el('wideBtn').textContent = `Save ${home && home.size==='town' ? 'whole town' : 'whole district'} for offline (${wideR()/1000} km, about ${mbText(piecesFor(true)*MB_PER_PIECE())})`; }
+async function storageNote(){
+  let t = '';
+  try{
+    const prot = navigator.storage && navigator.storage.persisted ? await navigator.storage.persisted() : false;
+    const est = navigator.storage && navigator.storage.estimate ? await navigator.storage.estimate() : null;
+    t = (prot ? 'Saved maps are protected: the phone will not clear them to free space.' : 'Saved maps are not protected yet: the phone may clear them if storage gets full. Installing the app (Add to Home screen) usually protects them.')
+      + (est && est.usage ? ` RoadGuard uses ${mbText(est.usage/1048576)} on this phone.` : '');
+  }catch(e){}
+  el('storageNote').textContent = t;
+}
+function offlineNote(){
+  const o = store.get('pr_offline', null);
+  const w = store.get('pr_offline_wide', null);
+  el('wideNote').textContent = w ? `${w.r === 10000 ? 'Town' : 'District'} map (${(w.r||25000)/1000} km around ${home ? home.name : 'the centre'}) saved on ${new Date(w.at).toLocaleDateString()}${w.mb ? ', '+mbText(w.mb) : ''}.` : 'District map not saved yet.';
+  el('offlineNote').textContent = o ? `Pilot zone map saved for offline (zoom levels 11 to ${o.zmax}) on ${new Date(o.at).toLocaleDateString()}${o.mb ? ', '+mbText(o.mb) : ''}. Closer zoom levels show an enlarged map when offline.` : 'Pilot zone map not saved yet. Tap the button below while online.';
+  storageNote();
+}
+
+/* ---------- live database (Google Sheet web app) ---------- */
+function setServerNote(t){ el('serverNote').textContent = t; }
+async function pull(silent){
+  if(!server){ if(!silent) setServerNote('Paste your web app link first.'); return; }
+  if(!navigator.onLine){ setServerNote('Offline: using the list saved on this phone.'); return; }
+  if(!silent) setServerNote('Loading...');
+  try{
+    const r = await fetch(server, {cache:'no-store'}); const j = await r.json();
+    if(!j.ok || !Array.isArray(j.potholes)) throw new Error('unexpected reply');
+    const list = j.potholes.filter(p => isFinite(p.lat) && isFinite(p.lng)).map(p => ({
+      id:'g'+p.id, lat:+p.lat, lng:+p.lng, severity:SEV_RANK[p.severity]?p.severity:'medium',
+      side:['left','centre','right','full'].includes(p.side)?p.side:'centre', status:p.status||'unconfirmed',
+      conf:+p.confirmations||1, last:+p.last_seen_hours||0, note:p.note||''}));
+    if(source === 'sample') return setServerNote(`Connected. ${list.length} potholes in your database (hide demo data to see them).`);
+    source = 'your Google Sheet'; store.set('pr_src3', source); store.set('pr_data', {at:Date.now(), list});
+    loadBase(); draw();
+    setServerNote(`Connected. ${list.length} shared pothole${list.length===1?'':'s'}, updated ${new Date().toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})}.`);
+  }catch(e){ setServerNote('Could not reach the shared database just now. The app keeps working with the saved list and tries again every minute.'); }
+}
+async function push(){
+  if(!server || !queue.length || !navigator.onLine) return;
+  const left = [];
+  for(const q of queue){
+    try{
+      const body = q.action === 'gone' ? {action:'gone', id:q.pid, lat:q.lat, lng:q.lng}
+                 : q.action === 'jolt' ? {action:'jolt', lat:q.lat, lng:q.lng, severity:q.severity, g:q.g, kmh:q.kmh, ride:q.ride, bump:q.bump}
+                 : {lat:q.lat, lng:q.lng, severity:q.severity, side:q.side, note:q.note, photo:q.photo||''};
+      body.device = DEVICE;   // random code for this phone: lets the database stop one phone confirming or deleting a pothole alone
+      const r = await fetch(server, {method:'POST', body:JSON.stringify(body)});
+      const j = await r.json(); if(!j.ok) left.push(q);
+    }catch(e){ left.push(q); }
+  }
+  const sent = queue.length - left.length;
+  queue = left; store.set('pr_queue', queue);
+  if(sent) await pull(true); else draw();
+}
+let syncing = null;
+function sync(){   // one sync at a time; a request made while one runs waits for it
+  if(syncing) return syncing;
+  syncing = (async () => { try{ await push(); await pull(true); } finally { syncing = null; } })();
+  return syncing;
+}
+
+/* ---------- alerts: vibration first, voice as backup ---------- */
+let alerted = new Map(), leadTimes = [], hideTimer = null;
+const T = {en:{side:{left:'left side',right:'right side',centre:'centre of the road'}, sev:{small:'small',medium:'medium',deep:'deep'}},
+           hi:{side:{left:'बाईं तरफ',right:'दाईं तरफ',centre:'सड़क के बीच में'}, sev:{small:'छोटा',medium:'मध्यम',deep:'गहरा'}}};
+const roundM = d => d >= 100 ? Math.round(d/50)*50 : Math.max(20, Math.round(d/10)*10);
+/* ---------- voice: style, device voice (newer natural voices first), pitch and pace ---------- */
+let vset = store.get('pr_voice', {style: store.get('pr_set_lang', 'en') === 'hi' ? 'hi-calm' : 'en-firm', name:'', pitch:0.9, rate:1.05});   // older versions had only a language choice
+const vLang = () => vset.style.slice(0,2);
+let voiceList = [];
+const vQuality = v => /natural|neural|online|wavenet|enhanced|premium/i.test(v.name) ? 3 : /google/i.test(v.name) ? 2 : v.localService === false ? 2 : 1;
+const vMale = v => /male|madhur|prabhat|ravi|hemant|rishi|aarav|kunal/i.test(v.name) && !/female/i.test(v.name);
+const vScore = v => vQuality(v) + (vMale(v) ? .5 : 0) + (/IN/i.test(v.lang) ? .3 : 0);
+function fillVoices(){
+  if(!('speechSynthesis' in window)){ el('vNote').textContent = 'This browser cannot speak. Vibration and the screen still warn you.'; return; }
+  const all = speechSynthesis.getVoices(), want = vLang() === 'hi' ? /^hi/i : /^en/i;
+  voiceList = all.filter(v => want.test(v.lang)).sort((a,b) => vScore(b) - vScore(a));
+  const box = el('vPick'); box.innerHTML = '';
+  const auto = document.createElement('option'); auto.value = ''; auto.textContent = voiceList.length ? `Best available (${voiceList[0].name})` : (vLang()==='hi' ? 'Phone default (no Hindi voice found)' : 'Phone default'); box.append(auto);
+  voiceList.forEach(v => { const o = document.createElement('option'); o.value = v.name; o.textContent = `${vQuality(v)===3 ? '★ ' : ''}${v.name} (${v.lang})`; box.append(o); });
+  box.value = voiceList.some(v => v.name === vset.name) ? vset.name : '';
+  el('vNote').textContent = vLang()==='hi' && !voiceList.length ? 'No Hindi voice on this phone. Android: Settings → Text-to-speech → Google → install Hindi.'
+    : voiceList.some(v => vQuality(v) === 3) ? '★ = newer natural-sounding voice.' : 'Tip: Android → Settings → Text-to-speech → Google → install voice data for better voices.';
+}
+function chosenVoice(){ return voiceList.find(v => v.name === vset.name) || voiceList[0] || null; }
+function saveVoice(){ vset = {style:el('vStyle').value, name:el('vPick').value, pitch:+el('vPitch').value, rate:+el('vRate').value}; store.set('pr_voice', vset);
+  el('vPitchV').textContent = vset.pitch.toFixed(2); el('vRateV').textContent = vset.rate.toFixed(2); }
+const SIDE_T = {en:{left:'on the left', right:'on the right', centre:'in the centre', full:'across the road'}, hi:{left:'बाईं तरफ', right:'दाईं तरफ', centre:'सड़क के बीच में', full:'पूरी सड़क पर'}};
+const SEV_T = {en:{small:'small', medium:'medium', deep:'deep'}, hi:{small:'छोटा', medium:'मध्यम', deep:'गहरा'}};
+const gapM = (a, b) => Math.max(10, Math.round((b - a)/10)*10);
+// one pothole (or a broken stretch of road)
+const BRAKE_M = 60;   // "Brake now" only this close; further away "Slow down" (sudden hard braking on a two-wheeler is a danger too)
+function message(p, d){
+  const m = roundM(d || 100), unc = p.status === 'unconfirmed', full = p.side === 'full', sev = p.severity;
+  switch(vset.style){
+    case 'en-calm':   return full ? `Broken road in ${m} metres. Slow down.` : `${unc?'Possible pothole':'Pothole'} in ${m} metres, ${SIDE_T.en[p.side]}, ${SEV_T.en[sev]}. Slow down.`;
+    case 'hi-calm':   return full ? `${m} मीटर आगे टूटी सड़क है। धीरे चलिए।` : `${m} मीटर आगे ${unc?'गड्ढा हो सकता है':'गड्ढा है'}, ${SIDE_T.hi[p.side]}, ${SEV_T.hi[sev]}। धीरे चलिए।`;
+    case 'hi-friend': return full ? `भाई, धीरे! ${m} मीटर आगे सड़क टूटी हुई है।` : `भाई, धीरे! आगे ${m} मीटर पर ${SEV_T.hi[sev]} गड्ढा है, ${SIDE_T.hi[p.side]}।`;
+    default:          return full ? `${(d||100) <= BRAKE_M ? 'Brake now.' : 'Slow down.'} Broken road, ${m} metres.` : `${sev==='deep' && (d||100) <= BRAKE_M ? 'Brake now.' : 'Slow down.'} ${cap(SEV_T.en[sev])} pothole ${SIDE_T.en[p.side]}, ${m} metres.`;
+  }
+}
+// two potholes close together: one sentence, so neither warning cuts the other off
+function messagePair(a, da, b, db){
+  const m = roundM(da), g = gapM(da, db), deep = a.severity==='deep' || b.severity==='deep';
+  switch(vset.style){
+    case 'en-calm':   return `Two potholes ahead. ${cap(SEV_T.en[a.severity])} pothole in ${m} metres, then a ${SEV_T.en[b.severity]} one ${g} metres after. Slow down.`;
+    case 'hi-calm':   return `आगे दो गड्ढे हैं। ${m} मीटर पर ${SEV_T.hi[a.severity]} गड्ढा, फिर ${g} मीटर बाद ${SEV_T.hi[b.severity]} गड्ढा। धीरे चलिए।`;
+    case 'hi-friend': return `भाई, धीरे! आगे दो गड्ढे हैं। ${m} मीटर पर ${SEV_T.hi[a.severity]}, फिर ${g} मीटर बाद एक और।`;
+    default:          return `${deep && da <= BRAKE_M ? 'Brake now.' : 'Slow down.'} Two potholes. ${cap(SEV_T.en[a.severity])} at ${m} metres, another ${g} metres after.`;
+  }
+}
+const IN_FRAME = (() => { try{ return window.self !== window.top; }catch(e){ return true; } })();   // inside a preview window: phones block vibration there
+let voiceErr = '', buzzOk = null;
+function makeUtter(text){
+  const u = new SpeechSynthesisUtterance(text), v = chosenVoice();
+  u.lang = v ? v.lang : (vLang()==='hi' ? 'hi-IN' : 'en-IN'); if(v) u.voice = v;
+  u.pitch = vset.pitch; u.rate = vset.rate; u.volume = 1;
+  return u;
+}
+function speak(text, urgent){
+  if(!('speechSynthesis' in window) || !(el('voice').checked || IOS)) return;   // iPhone: voice is the main alert
+  try{
+    if(urgent) speechSynthesis.cancel();            // only a bad-stretch warning interrupts; others wait their turn
+    const u = makeUtter(text);
+    u.onerror = e => { if(e.error !== 'interrupted' && e.error !== 'canceled'){ voiceErr = e.error || 'error'; toast(`Voice was blocked by the phone (${voiceErr}). Open Settings and tap "Test voice and vibration".`); } };
+    try{ speechSynthesis.resume(); }catch(e){}       // Android Chrome sometimes leaves speech paused after the app was in the background
+    speechSynthesis.speak(u);
+  }catch(e){}
+}
+function vibrate(pat){
+  if(!navigator.vibrate){ buzzOk = false; return false; }
+  try{ buzzOk = navigator.vibrate(el('night').checked ? pat.map(x=>x*1.2|0) : pat); }catch(e){ buzzOk = false; }
+  return buzzOk;
+}
+let toastTimer = null;
+function toast(t, ms){ const b = el('toast'); b.textContent = t; b.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => b.classList.remove('show'), ms || 6000); }
+// Called inside the tap that starts a ride: phones only allow sound and vibration after a tap, so we use it now.
+function primeAlerts(){
+  const ok = vibrate([150]);
+  if('speechSynthesis' in window && (el('voice').checked || IOS)){
+    try{ speechSynthesis.cancel(); }catch(e){}
+    speak(vLang()==='hi' ? 'राइड शुरू।' : 'Ride started.', false);
+  }
+  if(IN_FRAME) toast('This is a preview window, where phones block vibration. Open your RoadGuard link directly in Chrome.', 8000);
+  else if(!navigator.vibrate) toast(IOS ? 'iPhones do not let websites vibrate. RoadGuard will warn you by voice: keep the silent switch off and the volume up.' : 'This browser cannot vibrate. Open RoadGuard in Chrome.', 8000);
+  else if(ok === false) toast('The phone refused to vibrate. Open Settings and tap "Test voice and vibration".', 8000);
+}
+const patternOf = p => p.severity==='deep'||p.side==='full' ? [600,150,600,150,600] : p.severity==='medium' ? [500,150,500] : [400];
+const holeX = {left:21, centre:32, right:43};
+let alertP = null;
+const VOICE_GAP_MS = 15000;   // speak at most once every 15 seconds; vibration still marks every pothole
+let lastSpoke = -1e9;
+function fireAlert(p, d, pair){   // pair = {q, dq}: a second pothole close behind the first
+  const pairText = pair ? messagePair(p, d, pair.q, pair.dq) : '';
+  const box = el('alert');
+  box.className = 'show' + (p.severity==='deep'||p.side==='full' ? ' deep' : '') + (p.status==='unconfirmed' ? ' unc' : '');
+  el('hole').setAttribute('cx', holeX[p.side]||32); el('hole').style.display = p.side==='full' ? 'none' : ''; el('holeFull').style.display = p.side==='full' ? '' : 'none';
+  el('alertTitle').textContent = pair ? `2 potholes ahead` : p.side==='full' ? 'Broken road ahead' : `${cap(p.severity)} pothole, ${p.side}`;
+  el('alertSub').textContent = pair ? `${cap(p.severity)} in ${Math.round(d)} m, then ${pair.q.severity} ${Math.round(pair.dq - d)} m after. Slow down.`
+    : `${Math.round(d)} m ahead. Slow down.` + (p.hist ? ' BBMP record, 2022.' : p.status==='unconfirmed' ? ' Reported once.' : ` Confirmed ${fresh(p.last)}.`);
+  vibrate(patternOf(p));
+  const nowMs = performance.now();
+  const isDeep = x => !!x && (x.severity==='deep' || x.side==='full');
+  // close-together potholes: buzz only, no new sentence - except a deep pothole, which always gets its voice warning
+  if(nowMs - lastSpoke >= VOICE_GAP_MS || isDeep(p) || (pair && isDeep(pair.q))){ speak(pairText || message(p, d), false); lastSpoke = nowMs; }
+  alertP = p;
+  clearTimeout(hideTimer); hideTimer = setTimeout(() => box.className = '', 7000);
+}
+const IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform==='MacIntel' && navigator.maxTouchPoints > 1);
+const STRETCH_M = 200, STRETCH_MIN = 4;   // 4+ potholes within 200 m ahead = bad stretch
+let stretch = null;                         // {ids:Set, n, len}
+function stretchMessage(n, len){
+  const m = Math.max(50, Math.round(len/50)*50);
+  switch(vset.style){
+    case 'en-calm':   return `Bad road ahead. ${n} potholes in the next ${m} metres. Go slowly.`;
+    case 'hi-calm':   return `आगे बहुत खराब सड़क है। अगले ${m} मीटर में ${n} गड्ढे हैं। धीरे चलिए।`;
+    case 'hi-friend': return `भाई, बहुत धीरे! अगले ${m} मीटर में ${n} गड्ढे हैं।`;
+    default:          return `Bad road ahead. ${n} potholes in ${m} metres. Go slow.`;
+  }
+}
+function fireStretch(n, len, d){
+  const box = el('alert'); box.className = 'show deep';
+  el('hole').style.display = 'none'; el('holeFull').style.display = '';
+  el('alertTitle').textContent = 'High pothole frequency ahead';
+  el('alertSub').textContent = `${n} potholes in the next ${Math.max(50, Math.round(len/50)*50)} m, starting in ${Math.round(d)} m. Go slowly.`;
+  vibrate([1000,200,1000,200,1000]);
+  if(performance.now() - lastSpoke >= 6000){ speak(stretchMessage(n, len), true); lastSpoke = performance.now(); }
+  clearTimeout(hideTimer); hideTimer = setTimeout(() => box.className = '', 9000);
+}
+const shouldWarn = p => p.status!=='repaired' && (el('night').checked || SEV_RANK[p.severity]>=2 || p.side==='full');
+const LEAD_S = 7, MAX_ALERT_M = 220;
+function check(pos, heading, now, acc){
+  const base = el('night').checked ? ALERT_NIGHT_M : ALERT_M, spd = fixInfo && fixInfo.speed > 0 ? fixInfo.speed : 0;
+  const range = Math.min(MAX_ALERT_M, Math.max(base, spd * LEAD_S * (el('night').checked ? 1.3 : 1))) + Math.min(20, acc || 0);   // 100 m in town, about 140 m at 72 km/h
+  let nextD = Infinity, nextP = null;
+  const list = allPotholes();
+  // you turned away from the pothole you were warned about: take the warning down (on a planned route the route decides)
+  if(!navOn() && alertP && heading != null && el('alert').classList.contains('show') && !stretch && dist(pos, alertP) > 15 && angDiff(heading, bearing(pos, alertP)) > 75){ el('alert').className = ''; alertP = null; }
+  // bad stretch: many potholes close together ahead -> one warning instead of many
+  if(heading != null || navOn()){
+    const ahead = list.filter(p => !alerted.has(p.id) && shouldWarn(p)).map(p => ({p, ...rel(p, pos, heading)}))
+                      .filter(x => x.ahead && x.d > 5).sort((a,b) => a.d - b.d);
+    if(ahead.length && ahead[0].d <= range){
+      const first = ahead[0].d, group = ahead.filter(x => x.d - first <= STRETCH_M);
+      if(group.length >= STRETCH_MIN){
+        const len = group[group.length-1].d - first;
+        group.forEach(x => alerted.set(x.p.id, {time:now, closest:x.d, closestTime:now, passed:false, reminded:x.d <= REMIND_M, inStretch:true}));   // each pothole still gets its 40 m reminder buzz
+        stretch = {ids:new Set(group.map(x => x.p.id)), n:group.length, len};
+        fireStretch(group.length, len, first);
+      }
+    }
+  }
+  if(stretch && [...stretch.ids].every(id => { const st = alerted.get(id); return !st || st.passed; })) stretch = null;
+  list.forEach(p => {
+    const d = dist(pos,p), st = alerted.get(p.id), r = rel(p, pos, heading);
+    const ahead = r.ahead, da = r.d;   // da: distance along the road on a planned route, else straight-line
+    if(ahead && shouldWarn(p) && da < nextD && da > 5){ nextD = da; nextP = p; }
+    if(st){
+      if(!st.passed){
+        if(!st.reminded && d <= REMIND_M){ st.reminded = true; vibrate([200,100,200]); }
+        if(d < st.closest){ st.closest = d; st.closestTime = now; }
+        else if(st.closest < 15 && d > st.closest + 5){ st.passed = true; leadTimes.push((st.closestTime - st.time)/1000); }
+      } else if(d > 150) alerted.delete(p.id);
+      return;
+    }
+    if(ahead && shouldWarn(p) && da <= range && da > 5){
+      alerted.set(p.id, {time:now, closest:d, closestTime:now, passed:false, reminded:da<=REMIND_M});
+      // another pothole within 60 m behind this one: say both in one sentence
+      const q = list.filter(x => x !== p && !alerted.has(x.id) && shouldWarn(x))
+                    .map(x => ({x, r:rel(x, pos, heading)})).filter(o => o.r.ahead && o.r.d > da && o.r.d - da <= 60).sort((a,b) => a.r.d - b.r.d)[0];
+      if(q) alerted.set(q.x.id, {time:now, closest:dist(pos,q.x), closestTime:now, passed:false, reminded:q.r.d<=REMIND_M});
+      fireAlert(p, da, q ? {q:q.x, dq:q.r.d} : null);
+    }
+  });
+  const near = nextP && nextD < 2000;
+  el('rideDist').textContent = near ? Math.round(nextD) : '--';
+  el('rideNext').textContent = stretch ? `Bad stretch: ${stretch.n} potholes, go slowly` : near ? (nextP.side==='full' ? 'Broken road' : `${cap(nextP.severity)} pothole, ${nextP.side}`) : 'No pothole ahead';
+}
+
+/* ---------- my location dot ---------- */
+let follow = true, accCircle = null, lastFix = null;
+const dotIcon = h => L.divIcon({className:'', iconSize:[64,64], iconAnchor:[32,32],
+  html:`<svg width="64" height="64" viewBox="0 0 64 64" style="overflow:visible"><defs><radialGradient id="beam" cx="32" cy="32" r="30" gradientUnits="userSpaceOnUse"><stop offset=".25" stop-color="#1a73e8" stop-opacity=".45"/><stop offset="1" stop-color="#1a73e8" stop-opacity="0"/></radialGradient></defs>${h==null?'':`<path d="M32 32 18 4a30 30 0 0 1 28 0Z" fill="url(#beam)" transform="rotate(${h} 32 32)"/>`}<circle cx="32" cy="32" r="16" fill="#1a73e8" opacity=".18"><animate attributeName="r" values="10;20;10" dur="2.4s" repeatCount="indefinite"/><animate attributeName="opacity" values=".3;0;.3" dur="2.4s" repeatCount="indefinite"/></circle><circle cx="32" cy="32" r="8.5" fill="#1a73e8" stroke="#fff" stroke-width="3" style="filter:drop-shadow(0 1px 2px rgba(0,0,0,.4))"/></svg>`});
+function showMe(pos, acc, heading){
+  lastFix = pos;
+  if(!rider) rider = L.marker([pos.lat,pos.lng], {icon:dotIcon(heading), interactive:false, zIndexOffset:1000}).addTo(map);
+  else { rider.setLatLng([pos.lat,pos.lng]); rider.setIcon(dotIcon(heading)); }
+  if(acc){ if(!accCircle) accCircle = L.circle([pos.lat,pos.lng], {radius:acc, color:'#1a73e8', weight:0, fillColor:'#1a73e8', fillOpacity:.12, interactive:false}).addTo(map); else { accCircle.setLatLng([pos.lat,pos.lng]); accCircle.setRadius(acc); } }
+  if(follow) map.panTo([pos.lat,pos.lng], {animate:true, duration:.4});
+}
+map.on('dragstart', () => { follow = false; el('locFab').classList.remove('follow'); });
+
+/* ---------- riding ---------- */
+let riding = null, watchId = null, simTimer = null, prev = null, wake = null;
+async function keepAwake(){ try{ if('wakeLock' in navigator) wake = await navigator.wakeLock.request('screen'); }catch(e){} }
+document.addEventListener('visibilitychange', () => { if(riding && document.visibilityState==='visible') keepAwake(); });
+function showRider(pos, acc, heading){ showMe(pos, acc, heading); }
+function setRiding(mode){
+  riding = mode; el('empty').classList.remove('show');
+  if(nav.R){ nav.on = !!mode; nav.lastI = 0; nav.off = 0; nav.arrived = false; document.body.classList.toggle('navigating', !!mode); if(!mode) el('rideRoute').textContent = ''; routePill(); }
+  el('tabRide').classList.toggle('active', !!mode);
+  el('tabRideLabel').textContent = mode ? 'Stop' : 'Ride';
+  el('modePill').textContent = mode==='live' ? 'Riding' : mode==='sim' ? 'Simulated ride' : 'Not riding';
+  el('modePill').className = 'pill' + (mode ? ' on' : ' idle');
+  el('simBtn').textContent = mode==='sim' ? 'Stop simulated ride' : 'Start simulated ride';
+  el('ride').classList.toggle('show', !!mode && el('rideScreen').checked);
+}
+function stopRide(){
+  clearInterval(simTimer); simTimer = null;
+  if(watchId!=null){ navigator.geolocation.clearWatch(watchId); watchId = null; }
+  try{ wake && wake.release(); }catch(e){} wake = null;
+  const n = leadTimes.length;
+  if(n) el('rideMeta').textContent = `Last ride: ${n} potholes passed, warned on average ${(leadTimes.reduce((s,x)=>s+x,0)/n).toFixed(1)} s before.`;
+  stopMotion();
+  setRiding(null); draw();
+  if(rideDetN > 0){
+    const n = rideDetN; rideDetN = 0;
+    const mine = detected.filter(d => d.ride === rideId && !d.sim);
+    if(el('autoSend').checked && mine.length){   // send this ride's jolts; the database decides when they become potholes
+      mine.forEach(d => queue.push({id:'j'+d.time, action:'jolt', lat:d.lat, lng:d.lng, severity:d.severity, g:d.g, kmh:d.kmh, ride:d.ride, bump:!!d.maybeBump, time:d.time}));
+      store.set('pr_queue', queue); detected = detected.filter(d => !mine.includes(d)); saveDetected(); detLabel(); push();
+      autoState(`Last ride: ${n} jolt${n>1?'s':''} felt and shared. A pothole appears on the map when 2 rides feel the same spot.`);
+      if(detected.length) setTimeout(showDetected, 400);
+    } else { setTimeout(showDetected, 400); autoState(`Last ride: ${n} pothole${n>1?'s':''} auto-detected. Review them in Data.`); }
+  }
+}
+function unlockVoice(){ if(IOS && 'speechSynthesis' in window){ try{ const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); }catch(e){} } }
+const GPS_MAX_ACC = 35;   // metres: fixes rougher than this are ignored
+function blendAngle(a, b, w){ const d = ((b - a + 540) % 360) - 180; return (a + d*w + 360) % 360; }
+/* ---------- auto-detect: the phone feels potholes while you ride ----------
+   A pothole gives a sharp jolt. We watch the motion sensor, and count a jolt only when:
+   - you are moving faster than 11 km/h with good GPS (not walking, not standing),
+   - the phone is held steady (a handlebar mount), not loose in a pocket or a hand,
+   - it is at least 20 m and 2 s after the last one.
+   Size of the jolt gives a rough size of the pothole. */
+const JOLT_MIN = 5.5;                 // m/s2 above normal road shake (about 0.56 g)
+let detected = store.get('pr_detected', []), rideDetN = 0;
+let motionOn = false, motionSeen = 0, gEst = null, shake = 0, gHist = [], steadyBad = 0, peak = null, lastJolt = null;
+let fixInfo = {pos:null, acc:99, speed:0, t:0}, speedHist = [];
+const saveDetected = () => store.set('pr_detected', detected);
+function detLabel(){ const n = detected.length; el('detOpen').textContent = n ? `Review auto-detected potholes (${n})` : 'Review auto-detected potholes'; el('detOpen').disabled = !n; }
+function autoState(t){ el('autoState').textContent = t; }
+function vecAngle(a, b){ const d = a.x*b.x+a.y*b.y+a.z*b.z, m = Math.hypot(a.x,a.y,a.z)*Math.hypot(b.x,b.y,b.z); return m ? Math.acos(Math.max(-1, Math.min(1, d/m)))*180/Math.PI : 0; }
+function noteFix(pos, acc, speed, t){
+  fixInfo = {pos, acc, speed, t};
+  speedHist.push({t, speed}); while(speedHist.length && t - speedHist[0].t > 6000) speedHist.shift();
+}
+function onMotion(e){
+  const now = performance.now(); motionSeen = now;
+  const ig = e.accelerationIncludingGravity, la = e.acceleration;
+  if(!ig || ig.x == null) return;
+  const v = {x:ig.x, y:ig.y, z:ig.z};
+  gEst = gEst ? {x:gEst.x*0.95+v.x*0.05, y:gEst.y*0.95+v.y*0.05, z:gEst.z*0.95+v.z*0.05} : v;   // slow average = gravity direction
+  if(!gHist.length || now - gHist[gHist.length-1].t > 200){ gHist.push({t:now, g:{...gEst}}); if(gHist.length > 15) gHist.shift(); }
+  // steady check: a phone in a pocket or hand keeps turning; a mounted phone does not
+  const turn = gHist.reduce((m, h) => Math.max(m, vecAngle(h.g, gEst)), 0);
+  if(turn > 35) steadyBad = now;
+  const lin = (la && la.x != null) ? Math.hypot(la.x, la.y, la.z) : Math.abs(Math.hypot(v.x,v.y,v.z) - Math.hypot(gEst.x,gEst.y,gEst.z));
+  shake = shake*0.98 + lin*0.02;                           // normal road shake
+  const spike = lin - shake;
+  if(spike > JOLT_MIN){ if(!peak || spike > peak.v) peak = {v:spike, t:now}; }
+  else if(peak && now - peak.t > 250){ const p = peak; peak = null; onJolt(p.v, now); }
+}
+function steadyNow(){ return performance.now() - steadyBad > 3000; }
+function onJolt(spike, now, sim){
+  if(!riding || !el('autoDetect').checked) return;
+  const f = fixInfo, fresh = sim || (Date.now() - f.t < 3000);
+  if(!f.pos || !fresh) return;
+  if(!sim){
+    if(f.speed < 3 || f.acc > 25) return;               // walking, stopped, or GPS too rough
+    if(!steadyNow()){ autoState('Auto-detect paused: phone not steady. Use a handlebar mount.'); return; }
+  }
+  if(lastJolt && (Date.now() - lastJolt.t < 2000 || dist(lastJolt.pos, f.pos) < 20)) return;
+  lastJolt = {t:Date.now(), pos:f.pos};
+  const g = spike/9.81, severity = g >= 1.7 ? 'deep' : g >= 1.0 ? 'medium' : 'small';
+  const old = speedHist.find(h => f.t - h.t >= 3000);
+  const slowed = !sim && old && old.speed > 0 && f.speed < old.speed*0.6;   // rider braked hard just before: maybe a speed breaker they saw
+  const near = allPotholes().find(p => dist(p, f.pos) <= 15);
+  detected.push({ride:rideId, id:'d'+Date.now(), lat:f.pos.lat, lng:f.pos.lng, g:+g.toFixed(2), severity, kmh:Math.round(f.speed*3.6), time:Date.now(), sim:!!sim, maybeBump:!!slowed, matches:near ? near.id : null});
+  saveDetected(); rideDetN++; detLabel();
+  autoState(`Auto-detect on: ${rideDetN} pothole${rideDetN>1?'s':''} felt this ride`);
+}
+let rideId = '';
+function startMotion(){
+  rideId = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);   // jolts from different rides confirm each other
+  rideDetN = 0; steadyBad = 0; peak = null; lastJolt = null; gHist = []; gEst = null; shake = 0; speedHist = [];
+  if(!el('autoDetect').checked){ autoState(''); return; }
+  autoState('Auto-detect on: keep the phone in a handlebar mount');
+  try{ if(typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') DeviceMotionEvent.requestPermission().catch(() => {}); }catch(e){}   // iPhone asks once
+  if(!motionOn){ window.addEventListener('devicemotion', onMotion); motionOn = true; }
+  const started = performance.now();
+  setTimeout(() => { if(riding==='live' && motionSeen < started) autoState('Auto-detect is not available: this phone did not share its motion sensor.'); }, 4000);
+}
+function stopMotion(){ if(motionOn){ window.removeEventListener('devicemotion', onMotion); motionOn = false; } }
+function showDetected(){
+  const list = el('detList'); list.innerHTML = '';
+  const real = detected.filter(d => !d.sim).length;
+  el('detNote').textContent = detected.length ? `${detected.length} found${detected.length - real ? `, ${detected.length - real} from the simulated ride (for testing, not added to the map)` : ''}.` : 'Nothing detected yet. Ride with the phone in a handlebar mount.';
+  detected.slice().reverse().forEach(d => {
+    const row = document.createElement('div'); row.className = 'det';
+    const dot = document.createElement('i'); dot.style.background = css(d.severity==='deep' ? '--deep' : d.severity==='medium' ? '--med' : '--small');
+    const txt = document.createElement('div');
+    const b = document.createElement('b'); b.textContent = `${cap(d.severity)} pothole`;
+    [d.sim && 'simulated', d.maybeBump && 'maybe speed breaker', d.matches && 'already on map'].filter(Boolean).forEach(t => { const tg = document.createElement('span'); tg.className = 'tag'; tg.textContent = t; b.append(tg); });
+    const sm = document.createElement('small'); sm.textContent = `Jolt ${d.g} g at ${d.kmh} km/h · ${new Date(d.time).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})}`;
+    txt.append(b, sm);
+    const del = document.createElement('button'); del.textContent = '×'; del.setAttribute('aria-label', 'Delete this one');
+    del.addEventListener('click', ev => { ev.stopPropagation(); detected = detected.filter(x => x.id !== d.id); saveDetected(); detLabel(); showDetected(); });
+    row.addEventListener('click', () => { hide(); map.flyTo([d.lat, d.lng], 18, {duration:.6}); selectPin({...d, side:'centre', status:'unconfirmed'}); });
+    row.append(dot, txt, del); list.append(row);
+  });
+  el('detUpload').textContent = real ? `Add ${real} to map` : 'Add to map';
+  el('detUpload').disabled = !real; el('detClear').disabled = !detected.length;
+  if(openSheet !== el('sheetDetect')) show('sheetDetect');
+}
+el('detOpen').addEventListener('click', showDetected);
+el('vStyle').value = vset.style; el('vPitch').value = vset.pitch; el('vRate').value = vset.rate;
+el('vPitchV').textContent = (+vset.pitch).toFixed(2); el('vRateV').textContent = (+vset.rate).toFixed(2);
+['vPick','vPitch','vRate'].forEach(id => el(id).addEventListener('input', saveVoice));
+el('vStyle').addEventListener('change', () => { vset.style = el('vStyle').value; vset.name = ''; fillVoices(); saveVoice(); });
+el('vTry').addEventListener('click', () => { unlockVoice(); speak(message({severity:'deep', side:'centre', status:'confirmed'}, 80), true); });
+if('speechSynthesis' in window){ speechSynthesis.onvoiceschanged = fillVoices; speechSynthesis.getVoices(); }
+fillVoices(); setTimeout(fillVoices, 800);
+el('detClear').addEventListener('click', () => { detected = []; saveDetected(); detLabel(); showDetected(); });
+el('detUpload').addEventListener('click', () => {
+  const real = detected.filter(d => !d.sim);
+  real.forEach(d => { const rec = {id:'m'+d.time, lat:d.lat, lng:d.lng, severity:d.severity, side:'centre', time:d.time, note:`auto-detected: jolt ${d.g} g at ${d.kmh} km/h${d.maybeBump ? ' (maybe speed breaker)' : ''}`, photo:''};
+    mine.push(rec); queue.push(rec); });
+  store.set('pr_mine', mine); store.set('pr_queue', queue);
+  detected = detected.filter(d => d.sim); saveDetected(); detLabel(); hide(); draw(); push();
+});
+detLabel();
+
+let trail = [];
+function startLive(){
+  primeAlerts(); unlockVoice(); stretch = null; trail = []; lastSpoke = -1e9;
+  stopRide(); alerted = new Map(); leadTimes = []; follow = true; if(map.getZoom() < 16) map.setZoom(17);
+  if(!('geolocation' in navigator)){ modeMsg('GPS not available'); return; }
+  setRiding('live'); keepAwake(); prev = null; startMotion();
+  watchId = navigator.geolocation.watchPosition(g => {
+    const acc = g.coords.accuracy, now = g.timestamp, raw = {lat:g.coords.latitude, lng:g.coords.longitude};
+    el('modePill').textContent = acc > GPS_MAX_ACC ? `Weak GPS ±${Math.round(acc)} m, waiting...` : `Riding · GPS ±${Math.round(acc)} m`;
+    if(acc > GPS_MAX_ACC) return;                       // too rough to warn reliably: skip this fix
+    // smooth the position: trust the new fix more when it is more accurate or we have moved far
+    let pos = raw;
+    if(prev){
+      const w = Math.min(1, Math.max(0.35, 12/acc, dist(prev.pos, raw)/40));
+      pos = {lat:prev.pos.lat + (raw.lat-prev.pos.lat)*w, lng:prev.pos.lng + (raw.lng-prev.pos.lng)*w};
+    }
+    // heading: the phone's own value when moving, else from movement; ignore jitter when nearly stopped
+    const speed = g.coords.speed;
+    trail.push(pos); if(trail.length > 12) trail.shift();
+    const back = [...trail].reverse().find(q => dist(q,pos) >= Math.max(8, Math.min(15, acc*0.6)));   // direction over the last 8-15 m (shorter when GPS is good, so turns register fast)
+    let heading = (g.coords.heading!=null && !isNaN(g.coords.heading) && speed > 2) ? g.coords.heading
+                : back ? bearing(back,pos) : (prev ? prev.heading : null);
+    if(prev && prev.heading!=null && heading!=null && angDiff(heading, prev.heading) < 60) heading = blendAngle(prev.heading, heading, 0.5);
+    const spd = (speed != null && !isNaN(speed) && speed >= 0) ? speed : (prev && prev.t ? dist(prev.pos, pos)/Math.max(0.5, (now - prev.t)/1000) : 0);
+    prev = {pos, heading, t:now};
+    noteFix(pos, acc, spd, Date.now());
+    showRider(pos, acc, heading); navUpdate(pos, acc); check(pos, heading, now, acc);
+  }, err => { modeMsg('GPS: ' + err.message); }, {enableHighAccuracy:true, maximumAge:0, timeout:15000});
+}
+function startSim(onRoute){
+  primeAlerts(); unlockVoice(); stretch = null; lastSpoke = -1e9;
+  stopRide(); alerted = new Map(); leadTimes = []; follow = true; map.setZoom(17);
+  if(onRoute && nav.R){ el('rideMeta').textContent = `Simulated ride along your route to ${nav.name}.`; }
+  else if(histOn()){ route = HIST_ROUTE.slice(); el('rideMeta').textContent = 'Simulated ride on a real HBR Layout stretch (BBMP 2022 potholes).'; }
+  else if(source!=='sample'){ setDemo(true); el('rideMeta').textContent = 'Simulated ride uses demo potholes. Hide them later in Data.'; }
+  const ms = +el('simSpeed').value/3.6, step = 0.25; let seg = 0, along = 0, t = 0;
+  setRiding('sim'); startMotion(); const hit = new Set(); const path = onRoute && nav.R ? nav.R.pts.slice() : route.slice();   // own copy: a background sync must not change the route mid-ride
+  simTimer = setInterval(() => {
+    t += step*1000; along += ms*step;
+    let a = path[seg], b = path[seg+1], L0 = dist(a,b);
+    while(along > L0 && seg < path.length-2){ along -= L0; seg++; a = path[seg]; b = path[seg+1]; L0 = dist(a,b); }
+    if(along > L0){ stopRide(); return; }
+    const f = along/L0, pos = {lat:a.lat+(b.lat-a.lat)*f, lng:a.lng+(b.lng-a.lng)*f};
+    noteFix(pos, 5, ms, Date.now());
+    showRider(pos, null, bearing(a,b)); navUpdate(pos, 5); check(pos, bearing(a,b), t);
+    if(el('autoDetect').checked) allPotholes().forEach(p => { if(!hit.has(p.id) && dist(p, pos) < 4){ hit.add(p.id);
+      onJolt(9.81*({small:0.8, medium:1.3, deep:2.0}[p.severity] || 1.2) + Math.random()*2, 0, true); } });   // pretend jolt for testing
+  }, step*1000);
+}
+
+/* ---------- sheets ---------- */
+let openSheet = null;
+function show(id, noScrim){ hide(); openSheet = el(id); openSheet.classList.add('open'); if(!noScrim) el('scrim').classList.add('show'); }
+function hide(){ if(openSheet) openSheet.classList.remove('open'); openSheet = null; el('scrim').classList.remove('show'); selectPin(null); }
+el('scrim').addEventListener('click', hide);
+document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', hide));
+document.addEventListener('keydown', e => { if(e.key==='Escape') hide(); });
+function applyStyle(){
+  document.querySelectorAll('.mt').forEach(b => b.setAttribute('aria-pressed', b.dataset.style === (mapStyle==='detailed' ? 'detailed' : 'clean')));
+  baseTiles.redraw();
+}
+el('styleBtn').addEventListener('click', () => show('sheetType'));
+document.querySelectorAll('.mt').forEach(b => b.addEventListener('click', () => {
+  if(mapStyle !== b.dataset.style){ mapStyle = b.dataset.style; store.set('pr_style', mapStyle); applyStyle();
+    if(navigator.onLine) setTimeout(() => saveOffline(16, true), 1500); }   // keep the pilot zone saved in the new style too
+  hide();
+}));
+el('cartoKey').value = cartoKey === BUILTIN_CARTO_KEY ? '' : cartoKey;
+el('cartoSave').addEventListener('click', () => {
+  const typed = el('cartoKey').value.trim(); store.set('pr_carto', typed); cartoKey = typed || BUILTIN_CARTO_KEY;
+  if(cartoKey){ mapStyle = 'clean'; store.set('pr_style', mapStyle); }
+  el('cartoNote').textContent = typed ? 'Your key is saved. The Clean map is on.' : 'Using the key built into the app.';
+  applyStyle(); if(navigator.onLine) setTimeout(() => saveOffline(16, true), 1500);
+});
+applyStyle();
+el('legendBtn').addEventListener('click', () => { const on = el('legend').classList.toggle('show'); el('legendBtn').setAttribute('aria-expanded', on); });
+
+/* ---------- pothole info card ---------- */
+let infoP = null;
+function openInfo(p){
+  infoP = p;
+  el('infoTitle').textContent = p.side==='full' ? 'Broken road' : `${cap(p.severity)} pothole`;
+  el('infoGone').querySelector('span').textContent = 'Gone / repaired';
+  el('infoMeta').textContent = isStale(p) ? `Not confirmed for ${Math.round(p.last/24)} days. May be repaired.` : p.hist ? `Public record · ${p.conf} report${p.conf>1?'s':''} in 2022` : `${cap(p.status)} · last reported ${fresh(p.last)}`;
+  el('infoSide').textContent = p.side==='full' ? 'Full width of the road' : `${cap(p.side)} of the road`;
+  el('infoConf').textContent = `${p.conf} report${p.conf>1?'s':''}`;
+  el('infoDist').parentElement.parentElement.style.display = lastFix ? '' : 'none';
+  el('infoDist').textContent = lastFix ? (d => d < 1000 ? Math.round(d)+' m' : (d/1000).toFixed(1)+' km')(dist(lastFix,p)) : '-';
+  el('infoNote').textContent = p.note || ''; el('infoNoteRow').style.display = p.note ? '' : 'none';
+  el('infoTitle').innerHTML = ''; const sb = document.createElement('span'); sb.className = 'sevbar'; sb.style.background = colourOf(p); el('infoTitle').append(sb, p.side==='full' ? 'Broken road' : `${cap(p.severity)} pothole`);
+
+  el('infoDir').href = `https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lng}`;
+  el('infoShare').querySelector('span').textContent = 'Share';
+  el('infoStill').querySelector('span').textContent = 'Still here';
+  show('sheetInfo'); selectPin(p);
+  if(!riding){ const pt = map.latLngToContainerPoint([p.lat,p.lng]), want = map.getSize().y * 0.28;   // like Google: pin sits above the card
+    map.panBy([pt.x - map.getSize().x/2, pt.y - want], {animate:true, duration:.35}); }
+}
+el('infoShare').addEventListener('click', async () => {
+  if(!infoP) return;
+  const what = infoP.side==='full' ? 'Broken road' : `${cap(infoP.severity)} pothole`;
+  const text = `${what} ${infoP.hist ? 'on BBMP public record (2022)' : 'reported on RoadGuard'}: https://www.google.com/maps/search/?api=1&query=${infoP.lat},${infoP.lng}`;
+  const lbl = el('infoShare').querySelector('span');
+  try{ if(navigator.share){ await navigator.share({title:'Pothole location', text}); return; } }catch(e){ if(e && e.name === 'AbortError') return; }
+  try{ await navigator.clipboard.writeText(text); lbl.textContent = 'Link copied'; }catch(e){ lbl.textContent = 'Could not share'; }
+});
+el('infoGone').addEventListener('click', () => {
+  if(!infoP) return;
+  gone.add(infoP.id); store.set('pr_gone', [...gone]);
+  if(!infoP.hist && String(infoP.id).startsWith('g')){ queue.push({id:'x'+Date.now(), action:'gone', pid:String(infoP.id).slice(1), lat:infoP.lat, lng:infoP.lng, time:Date.now()}); store.set('pr_queue', queue); push(); }
+  el('infoGone').querySelector('span').textContent = 'Removed. Thanks!'; draw(); goneLabel();
+  setTimeout(hide, 900);
+});
+el('infoStill').addEventListener('click', () => {
+  if(!infoP) return;
+  queue.push({id:'m'+Date.now(), lat:infoP.lat, lng:infoP.lng, severity:infoP.severity, side:infoP.side, time:Date.now(), note:'confirmed in app', photo:''});
+  store.set('pr_queue', queue); push(); el('infoStill').querySelector('span').textContent = 'Thanks, saved';
+});
+
+/* ---------- + add a pothole ---------- */
+let addPos = null;
+document.querySelectorAll('.chips').forEach(g => g.addEventListener('click', e => {
+  const b = e.target.closest('.chip'); if(!b) return;
+  g.querySelectorAll('.chip').forEach(c => c.setAttribute('aria-pressed', c===b ? 'true' : 'false'));
+}));
+const picked = g => document.querySelector(`.chips[data-group=${g}] [aria-pressed=true]`).dataset.v;
+el('tabAdd').addEventListener('click', () => {
+  addPos = null; el('addWhere').textContent = 'Finding your location...'; show('sheetAdd');
+  const useCentre = msg => { const c = map.getCenter(); addPos = {lat:c.lat, lng:c.lng}; el('addWhere').textContent = msg; };
+  if(!('geolocation' in navigator)) return useCentre('Location: centre of the map.');
+  navigator.geolocation.getCurrentPosition(g => { addPos = {lat:g.coords.latitude, lng:g.coords.longitude}; el('addWhere').textContent = `Location: your GPS position (±${Math.round(g.coords.accuracy)} m).`; },
+    () => useCentre('GPS unavailable: using the centre of the map.'), {enableHighAccuracy:true, timeout:10000});
+});
+function smallPhoto(file){ return new Promise(res => { if(!file) return res(null); const img = new Image(), url = URL.createObjectURL(file);
+  img.onload = () => { const k = Math.min(1, 320/Math.max(img.width,img.height)), c = document.createElement('canvas'); c.width = img.width*k; c.height = img.height*k; c.getContext('2d').drawImage(img,0,0,c.width,c.height); URL.revokeObjectURL(url); res(c.toDataURL('image/jpeg',0.55)); };
+  img.onerror = () => res(null); img.src = url; }); }
+el('addPhoto').addEventListener('change', async e => { const s = await smallPhoto(e.target.files[0]); el('photoPrev').src = s || ''; el('photoPrev').style.display = s ? 'block' : 'none'; });
+el('addSave').addEventListener('click', async () => {
+  const pos = addPos || map.getCenter(), sev = picked('severity');
+  const rec = {id:'m'+Date.now(), lat:pos.lat, lng:pos.lng, severity:sev==='broken'?'deep':sev, side:sev==='broken'?'full':picked('side'), time:Date.now(), note:el('addNote').value.trim(), photo:el('photoPrev').src.startsWith('data:') ? el('photoPrev').src : ''};
+  mine.push({...rec, photo:''}); store.set('pr_mine', mine);
+  queue.push(rec); if(!store.set('pr_queue', queue)){ rec.photo = ''; store.set('pr_queue', queue); }
+  el('addNote').value = ''; el('addPhoto').value = ''; el('photoPrev').style.display = 'none'; el('photoPrev').removeAttribute('src');
+  hide(); draw(); if(navigator.vibrate) try{ navigator.vibrate(80); }catch(e){}
+  push();
+});
+el('addCancel').addEventListener('click', hide);
+map.on('contextmenu', e => {
+  if(riding) return;
+  show('sheetAdd'); addPos = {lat:e.latlng.lat, lng:e.latlng.lng};
+  el('addWhere').textContent = 'Location: the point you pressed on the map.';
+});
+
+/* ---------- data sheet ---------- */
+el('serverUrl').value = server === BUILTIN_SERVER ? '' : server;
+el('serverSave').addEventListener('click', () => { const typed = el('serverUrl').value.trim(); store.set('pr_server', typed); server = typed || BUILTIN_SERVER; sync().then(() => pull(false)); });
+el('refreshBtn').addEventListener('click', () => sync().then(() => pull(false)));
+function parseCSV(text){
+  const rows = text.trim().split(/\r?\n/).map(r => r.split(',').map(s => s.trim().replace(/^"|"$/g,'')));
+  const head = rows.shift().map(h => h.toLowerCase()), col = n => head.indexOf(n), out = [];
+  rows.forEach((r,i) => {
+    const lat = parseFloat(r[col('lat')]), lng = parseFloat(r[col('lng')]); if(isNaN(lat)||isNaN(lng)) return;
+    const sev = (r[col('severity')]||'medium').toLowerCase();
+    out.push({id:'c'+i, lat, lng, severity:SEV_RANK[sev]?sev:'medium', side:(r[col('side')]||'centre').toLowerCase().replace('center','centre'),
+      status:(r[col('status')]||'confirmed').toLowerCase(), last:parseFloat(r[col('last_seen_hours')])||0, conf:parseInt(r[col('confirmations')])||1});
+  });
+  return out;
+}
+el('csvFile').addEventListener('change', e => { const f = e.target.files[0]; if(!f) return; f.text().then(t => {
+  const list = parseCSV(t); if(!list.length){ el('dataNote').textContent = 'No valid rows. Columns needed: lat, lng, severity, side.'; return; }
+  stopRide(); source = f.name; store.set('pr_src3', source); store.set('pr_data', {at:Date.now(), list}); loadBase(); draw();
+  map.fitBounds(L.latLngBounds(list.map(p => [p.lat,p.lng])).pad(0.3)); }); });
+function setDemo(on){ source = on ? 'sample' : 'none'; store.set('pr_src3', source); if(!on){ store.set('pr_data', null); } loadBase(); draw(); el('sampleBtn').textContent = on ? 'Hide demo data' : 'Show demo data (made up)'; if(!on && server) pull(true); }
+el('sampleBtn').addEventListener('click', () => { setDemo(source !== 'sample'); map.fitBounds(zone.getBounds()); hide(); });
+el('sampleBtn').textContent = source === 'sample' ? 'Hide demo data' : 'Show demo data (made up)';
+function histLabel(){ el('histBtn').textContent = showHist ? 'Hide public base data' : `Show public base data (${HIST.length} potholes)`; }
+el('histBtn').addEventListener('click', () => { showHist = !showHist; store.set('pr_hist', showHist); histLabel(); loadBase(); draw(); });
+el('histGo').addEventListener('click', () => { if(!HAS_BASE) return; centre = BASE_DATA.centre; store.set('pr_centre2', centre); if(source==='sample') setDemo(false); showHist = true; store.set('pr_hist', true); histLabel(); loadBase(); draw(); map.fitBounds(zone.getBounds()); hide(); });
+function goneLabel(){ el('goneReset').textContent = `Show potholes I marked gone (${gone.size})`; el('goneReset').disabled = !gone.size; }
+el('goneReset').addEventListener('click', () => { gone = new Set(); store.set('pr_gone', []); goneLabel(); draw(); });
+wideLabel(); el('offlineBtn').textContent = `Save map for offline (about ${mbText(piecesFor(false)*MB_PER_PIECE())})`;
+goneLabel(); if(IOS){ el('voiceNote').textContent = 'Main alert on iPhone (iPhone web apps cannot vibrate)'; }
+histLabel(); if(!HAS_BASE){ el('histBtn').disabled = true; el('histGo').disabled = true; el('histNote').textContent = 'No base data file found.'; }
+el('exportBtn').addEventListener('click', () => {
+  if(!mine.length){ el('dataNote').textContent = 'Nothing to download yet. Use + to add potholes.'; return; }
+  const rows = [['lat','lng','severity','side','added','note']].concat(mine.map(m => [m.lat.toFixed(6), m.lng.toFixed(6), m.severity, m.side, new Date(m.time).toLocaleString().replace(/,/g,''), '"'+(m.note||'').replace(/"/g,"'")+'"']));
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([rows.map(r=>r.join(',')).join('\n')], {type:'text/csv'})); a.download = 'my_potholes.csv'; a.click();
+});
+
+/* ---------- my area: chosen at first start, saved offline automatically ---------- */
+let homePick = null;
+function homeSizeNote(){
+  const size = picked('homeSize'), keep = home, c = centre;
+  home = {...(homePick||{}), size}; if(homePick) centre = homePick;
+  const n = piecesFor(true) + piecesFor(false); centre = c; home = keep;
+  el('homeSizeNote').textContent = `About ${mbText(n*MB_PER_PIECE())} of map. ${size==='town' ? 'Street detail across your town.' : 'Main and village roads across your district, street detail near the centre.'} Wi-Fi is best.`;
+}
+function setHomePick(p){ homePick = p; el('homeChosen').textContent = p ? `Your area: ${p.name}` : ''; el('homeGo').disabled = !p; el('homeResults').innerHTML = ''; homeSizeNote(); }
+function openSetup(){ el('homeQ').value = '';
+  document.querySelectorAll('[data-group=homeSize] .chip').forEach(c => c.setAttribute('aria-pressed', c.dataset.v === (home ? home.size : 'town')));
+  setHomePick(home ? {name:home.name, lat:home.lat, lng:home.lng} : null); show('sheetSetup'); }
+let homeTimer = null;
+el('homeQ').addEventListener('input', () => { clearTimeout(homeTimer); homeTimer = setTimeout(homeSearch, 600); });
+async function homeSearch(){
+  const t = el('homeQ').value.trim(), box = el('homeResults'); box.innerHTML = '';
+  if(t.length < 2) return;
+  if(!navigator.onLine){ box.innerHTML = '<p class="note">Searching needs internet. You can use your current location instead.</p>'; return; }
+  try{
+    const r = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=5&countrycodes=in&q=${encodeURIComponent(t)}`, {headers:{'Accept-Language':'en'}});
+    const list = await r.json();
+    if(!list.length){ box.innerHTML = '<p class="note">No places found. Try the city or district name.</p>'; return; }
+    list.forEach(x => { const b = document.createElement('button'); b.className = 'btn wide'; b.style.cssText = 'margin-top:6px;text-align:left;justify-content:flex-start';
+      b.textContent = x.display_name.split(',').slice(0,3).join(','); b.addEventListener('click', () => setHomePick({name:x.display_name.split(',')[0], lat:+x.lat, lng:+x.lon})); box.append(b); });
+  }catch(e){ box.innerHTML = '<p class="note">Search is not available right now. Use your current location instead.</p>'; }
+}
+el('homeHere').addEventListener('click', () => {
+  if(!('geolocation' in navigator)){ el('homeChosen').textContent = 'Location is not available on this phone.'; return; }
+  el('homeChosen').textContent = 'Finding you...';
+  navigator.geolocation.getCurrentPosition(async g => {
+    const p = {name:'My area', lat:g.coords.latitude, lng:g.coords.longitude};
+    if(navigator.onLine){ try{ const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&zoom=10&lat=${p.lat}&lon=${p.lng}`, {headers:{'Accept-Language':'en'}}); const j = await r.json();
+      const a = j.address || {}; p.name = a.city || a.town || a.village || a.county || a.state_district || 'My area'; }catch(e){} }
+    setHomePick(p);
+  }, err => { el('homeChosen').textContent = 'Could not get your location: ' + err.message; }, {enableHighAccuracy:true, timeout:15000});
+});
+document.querySelectorAll('[data-group=homeSize] .chip').forEach(c => c.addEventListener('click', () => setTimeout(homeSizeNote, 0)));
+el('homeGo').addEventListener('click', () => {
+  if(!homePick) return;
+  home = {...homePick, size:picked('homeSize')}; store.set('pr_home', home); store.set('pr_setup_done', true);
+  centre = {lat:home.lat, lng:home.lng}; store.set('pr_centre2', centre);
+  if(HAS_BASE && dist(centre, BASE_DATA.centre) > 50000 && showHist){ showHist = false; store.set('pr_hist', false); histLabel(); }   // far from the Bengaluru sample: hide it
+  loadBase(); draw(); map.setView([centre.lat, centre.lng], 13); hide(); homeNote(); wideLabel();
+  saveArea();
+  if(!store.get('pr_privacy_seen', false)) setTimeout(showPrivacy, 800);
+});
+el('homeSkip').addEventListener('click', () => { store.set('pr_setup_done', true); hide(); setTimeout(showPrivacy, 500); });
+function showPrivacy(){ el('privJolts').checked = el('autoSend').checked; store.set('pr_privacy_seen', true); show('sheetPrivacy'); }
+el('privOk').addEventListener('click', () => { if(el('autoSend').checked !== el('privJolts').checked){ el('autoSend').checked = el('privJolts').checked; el('autoSend').dispatchEvent(new Event('change')); } hide(); });
+el('privOpen').addEventListener('click', showPrivacy);
+el('homeChange').addEventListener('click', openSetup);
+function homeNote(){ el('homeNote').textContent = home ? `${home.name} (${home.size==='town' ? 'town, 10 km' : 'district, 25 km'}). Its map and potholes are kept on this phone for offline use.` : 'Not set. Set your area so its map is saved for offline use.'; }
+async function saveArea(){   // street detail near the centre first, then the whole town or district
+  if(!navigator.onLine || !useCarto()) return;
+  await saveOffline(16, true);
+  el('wideBtn').textContent = 'Cancel download';
+  await saveOffline(wideZmax(), true, true);
+}
+el('wideBtn').addEventListener('click', () => {
+  if(saving && wideRun){ cancelSave = true; el('wideBtn').textContent = 'Stopping...'; return; }
+  if(!navigator.onLine){ el('wideNote').textContent = 'You are offline. Connect to the internet (Wi-Fi is best) to save the district.'; return; }
+  if(!useCarto()){ el('wideNote').textContent = 'The district map can be saved with the Default map only (OpenStreetMap does not allow bulk saving).'; return; }
+  if(saving){ el('wideNote').textContent = 'Another map save is running. Try again in a minute.'; return; }
+  const n = piecesFor(true);
+  el('wideNote').textContent = `Downloading ${n} map pieces, about ${mbText(n*MB_PER_PIECE())}. Wi-Fi is best. Tap Cancel to stop at any time.`;
+  el('wideBtn').textContent = 'Cancel download';
+  saveOffline(14, true, true);
+});
+el('offlineBtn').addEventListener('click', () => { if(!navigator.onLine){ el('offlineNote').textContent = 'You are offline. Connect to the internet to save the map.'; return; } saveOffline(16, false); });
+
+/* ---------- place search ---------- */
+let searchPin = null, searchTimer = null;
+async function search(text){
+  if(!text.trim()){ el('results').classList.remove('show'); return; }
+  if(!navigator.onLine){ el('results').innerHTML = '<button disabled>Search needs internet</button>'; el('results').classList.add('show'); return; }
+  try{
+    const list = await findPlaces(text);
+    el('results').innerHTML = list.length ? list.map((x,i) => `<button data-i="${i}">${esc(x.name)}<small>${esc(x.addr)}</small></button>`).join('') : '<button disabled>No places found</button>';
+    el('results').classList.add('show');
+    el('results').querySelectorAll('button[data-i]').forEach(btn => btn.addEventListener('click', () => {
+      const x = list[+btn.dataset.i];
+      el('results').classList.remove('show'); el('q').blur();
+      openPlace({lat:x.lat, lng:x.lng, name:x.name, addr:x.addr});
+    }));
+  }catch(e){ el('results').innerHTML = '<button disabled>Search is not available right now</button>'; el('results').classList.add('show'); }
+}
+el('q').addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(() => search(el('q').value), 450); });
+el('q').addEventListener('keydown', e => { if(e.key === 'Enter'){ clearTimeout(searchTimer); search(el('q').value); } });
+map.on('click', () => el('results').classList.remove('show'));
+
+
+/* ---------- destination and routes (like Google Maps) ----------
+   Places come from Photon (OpenStreetMap search, made for typing), then Nominatim as a backup.
+   Routes come from the public OSRM router (OpenStreetMap roads), with a second server as a backup.
+   On a planned route, RoadGuard warns only about potholes ON the route, measured along the road. */
+const ROUTE_NEAR_M = 10;          // a pothole within 10 m of the road line counts as on the route (wider picks up the other side of divided roads)
+const OFF_ROUTE_M = 30;           // further than this from the route = off route
+const ROUTERS = ['https://router.project-osrm.org/route/v1/driving/', 'https://routing.openstreetmap.de/routed-car/route/v1/driving/'];
+const nav = {R:null, routes:[], pick:0, dest:null, name:'', on:false, lastI:0, riderAt:0, off:0, atOf:new Map(), sig:'', layers:[], from:null, pref:store.get('pr_routePref','fewest'), lastReroute:0, arrived:false};
+const navOn = () => nav.on && nav.R && nav.off < 3;
+function rel(p, pos, heading){   // is this pothole ahead of the rider, and how far?
+  if(navOn()){
+    const at = nav.atOf.get(p.id);
+    if(at == null) return {ahead:false, d:dist(pos,p)};            // not on the route: ignore (no false warnings at turns)
+    const d = at - nav.riderAt; return {ahead:d > 5, d:d > 5 ? d : dist(pos,p)};
+  }
+  return {ahead: heading!=null && angDiff(heading, bearing(pos,p)) <= CONE_DEG, d:dist(pos,p)};
+}
+async function findPlaces(text){
+  const c = lastFix || map.getCenter(), lat = c.lat, lng = c.lng;
+  try{
+    const r = await fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(text)}&limit=6&lang=en&lat=${lat}&lon=${lng}`);
+    if(!r.ok) throw 0;
+    const j = await r.json();
+    const out = (j.features||[]).filter(f => !f.properties.countrycode || f.properties.countrycode === 'IN').map(f => { const p = f.properties;
+      const name = p.name || [p.housenumber, p.street].filter(Boolean).join(' ') || p.city || 'Place';
+      const addr = [p.street && p.name ? p.street : '', p.district || p.locality, p.city || p.county, p.state].filter(Boolean).filter((x,i,a) => a.indexOf(x)===i && x !== name).join(', ');
+      return {name, addr, lat:f.geometry.coordinates[1], lng:f.geometry.coordinates[0]}; });
+    if(out.length) return out;
+  }catch(e){}
+  const b = map.getBounds(), vb = [b.getWest(), b.getNorth(), b.getEast(), b.getSouth()].join(',');
+  const r = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=5&countrycodes=in&viewbox=${vb}&q=${encodeURIComponent(text)}`, {headers:{'Accept-Language':'en'}});
+  return (await r.json()).map(x => ({name:x.display_name.split(',')[0], addr:x.display_name.split(',').slice(1,4).join(',').trim(), lat:+x.lat, lng:+x.lon}));
+}
+function openPlace(pl){
+  nav.dest = {lat:+pl.lat, lng:+pl.lng}; nav.name = pl.name;
+  follow = false; map.setView([nav.dest.lat, nav.dest.lng], 16);
+  if(searchPin) map.removeLayer(searchPin);
+  searchPin = L.marker([nav.dest.lat, nav.dest.lng], {icon:L.divIcon({className:'', iconSize:[30,42], iconAnchor:[15,40], html:'<svg class="pin" viewBox="0 0 30 42"><path d="M15 1C7.3 1 1 7.2 1 14.9 1 25.4 15 41 15 41s14-15.6 14-26.1C29 7.2 22.7 1 15 1Z" fill="#ea4335" stroke="#b31412"/><circle cx="15" cy="15" r="5" fill="#7d0f0b"/></svg>'})}).addTo(map);
+  el('plName').textContent = pl.name; el('plAddr').textContent = pl.addr || `${nav.dest.lat.toFixed(5)}, ${nav.dest.lng.toFixed(5)}`;
+  el('plG').href = `https://www.google.com/maps/search/?api=1&query=${nav.dest.lat},${nav.dest.lng}`;
+  show('sheetPlace', true);
+}
+// route geometry in local metres
+function mkRoute(r){
+  const co = r.geometry.coordinates, lng0 = co[0][0], lat0 = co[0][1], k = Math.cos(rad(lat0))*111320;
+  const xy = co.map(([lng,lat]) => [(lng-lng0)*k, (lat-lat0)*110540]);
+  const cum = [0]; for(let i = 1; i < xy.length; i++) cum.push(cum[i-1] + Math.hypot(xy[i][0]-xy[i-1][0], xy[i][1]-xy[i-1][1]));
+  let minX=1e12, minY=1e12, maxX=-1e12, maxY=-1e12; xy.forEach(([x,y]) => { minX=Math.min(minX,x); maxX=Math.max(maxX,x); minY=Math.min(minY,y); maxY=Math.max(maxY,y); });
+  const RT = {pts:co.map(([lng,lat]) => ({lat,lng})), xy, cum, k, lat0, lng0, total:cum[cum.length-1], box:[minX,minY,maxX,maxY], distance:r.distance, duration:r.duration, steps:[]};
+  (r.legs||[]).forEach(l => (l.steps||[]).forEach(st => { const m = st.maneuver; if(!m || !m.location) return;
+    RT.steps.push({at:project(RT, {lng:m.location[0], lat:m.location[1]}).at, type:m.type, mod:m.modifier||'', exit:m.exit, name:st.name||'', ref:st.ref||''}); }));
+  return RT;
+}
+function toXY(RT, p){ return [(p.lng-RT.lng0)*RT.k, (p.lat-RT.lat0)*110540]; }
+function project(RT, p, from, to){
+  const [x,y] = toXY(RT, p); let best = {d:1e12, at:0, i:0};
+  from = Math.max(0, from||0); to = Math.min(RT.xy.length-1, to==null ? RT.xy.length-1 : to);
+  for(let i = from; i < to; i++){
+    const [ax,ay] = RT.xy[i], [bx,by] = RT.xy[i+1], dx = bx-ax, dy = by-ay, L2 = dx*dx+dy*dy;
+    let t = L2 ? ((x-ax)*dx+(y-ay)*dy)/L2 : 0; t = Math.max(0, Math.min(1, t));
+    const d = Math.hypot(x-(ax+t*dx), y-(ay+t*dy));
+    if(d < best.d) best = {d, at:RT.cum[i] + t*Math.sqrt(L2), i};
+  }
+  return best;
+}
+function onRoute(RT, list){   // potholes on this route -> Map(id -> metres along the route)
+  const m = new Map(), [x0,y0,x1,y1] = RT.box, pad = ROUTE_NEAR_M + 5;
+  list.forEach(p => { if(p.status === 'repaired') return; const [x,y] = toXY(RT, p);
+    if(x < x0-pad || x > x1+pad || y < y0-pad || y > y1+pad) return;
+    const pr = project(RT, p); if(pr.d <= ROUTE_NEAR_M) m.set(p.id, pr.at); });
+  return m;
+}
+function routeStats(RT){
+  const list = allPotholes(), on = onRoute(RT, list), byId = new Map(list.map(p => [p.id, p])), c = {deep:0, medium:0, small:0, n:0};
+  on.forEach((at, id) => { const p = byId.get(id); const sv = p.side==='full' ? 'deep' : p.severity; c[sv] = (c[sv]||0)+1; c.n++; });
+  c.score = c.deep*3 + c.medium*2 + c.small; return c;
+}
+const fmtMin = s => { const m = Math.max(1, Math.round(s/60)); return m < 60 ? `${m} min` : `${Math.floor(m/60)} h ${m%60} min`; };
+const fmtKm = m => m < 1000 ? `${Math.round(m/10)*10} m` : `${(m/1000).toFixed(m < 10000 ? 1 : 0)} km`;
+async function fetchRoutes(from, to){
+  let lastErr = null;
+  for(const base of ROUTERS){
+    try{
+      const r = await fetch(`${base}${from.lng},${from.lat};${to.lng},${to.lat}?overview=full&geometries=geojson&alternatives=3&steps=true`);
+      if(!r.ok) throw new Error('router ' + r.status);
+      const j = await r.json(); if(j.code !== 'Ok' || !j.routes || !j.routes.length) throw new Error(j.code || 'no route');
+      return j.routes.slice(0, 3).map(mkRoute);
+    }catch(e){ lastErr = e; }
+  }
+  throw lastErr || new Error('no route');
+}
+function getOrigin(){
+  return new Promise(res => {
+    if(riding && lastFix) return res({pos:lastFix, how:'your location'});
+    if(!('geolocation' in navigator)) return res({pos:map.getCenter(), how:'the map centre (no GPS)'});
+    navigator.geolocation.getCurrentPosition(g => res({pos:{lat:g.coords.latitude, lng:g.coords.longitude}, how:'your location'}),
+      () => res({pos:lastFix || {lat:map.getCenter().lat, lng:map.getCenter().lng}, how: lastFix ? 'your last location' : 'the map centre (GPS is off)'}), {enableHighAccuracy:true, timeout:8000, maximumAge:30000});
+  });
+}
+async function planRoute(){
+  if(!nav.dest) return;
+  if(!navigator.onLine){ toast('Directions need internet.'); return; }
+  el('rtTitle').textContent = `To ${nav.name}`; el('rtFrom').textContent = 'Finding your location...'; el('rtList').innerHTML = ''; show('sheetRoute', true);
+  const o = await getOrigin(); nav.from = o.pos;
+  el('rtFrom').textContent = `From ${o.how}. Finding routes...`;
+  try{ nav.routes = await fetchRoutes(o.pos, nav.dest); }
+  catch(e){ el('rtFrom').textContent = 'Could not get a route right now. Check the internet and try again.'; return; }
+  nav.routes.forEach(RT => RT.stats = routeStats(RT));
+  const fastest = nav.routes.reduce((b,RT,i) => RT.duration < nav.routes[b].duration ? i : b, 0);
+  const fewest = nav.routes.reduce((b,RT,i) => (RT.stats.score < nav.routes[b].stats.score || (RT.stats.score === nav.routes[b].stats.score && RT.duration < nav.routes[b].duration)) ? i : b, 0);
+  nav.fastest = fastest; nav.fewest = fewest;
+  nav.pick = nav.pref === 'fastest' ? fastest : fewest;
+  el('rtFrom').textContent = `From ${o.how}.` + (nav.routes.length > 1 ? ' Pick the route with fewer potholes, or the fastest.' : '');
+  renderRoutes(); selectRoute(nav.pick, true);
+}
+function renderRoutes(){
+  el('rtList').innerHTML = nav.routes.map((RT,i) => { const s = RT.stats;
+    const ph = s.n ? `${s.n} pothole${s.n>1?'s':''}` + (s.deep ? ` · ${s.deep} deep` : '') + (s.medium ? ` · ${s.medium} medium` : '') : 'No known potholes';
+    return `<button class="rt" data-i="${i}" aria-pressed="${i===nav.pick}"><b>${fmtMin(RT.duration)}</b><span class="km">${fmtKm(RT.distance)}</span><span class="ph"><span class="sevbar" style="background:${s.deep ? 'var(--deep)' : s.n ? 'var(--med)' : '#34a853'}"></span>${ph}</span>`
+      + `<span class="tags">${i===nav.fewest && nav.routes.length>1 ? '<span class="tag">Fewest potholes</span>' : ''}${i===nav.fastest && nav.routes.length>1 ? '<span class="tag fast">Fastest</span>' : ''}</span></button>`; }).join('');
+  el('rtList').querySelectorAll('.rt').forEach(b => b.addEventListener('click', () => { const i = +b.dataset.i; nav.pref = i===nav.fastest && i!==nav.fewest ? 'fastest' : 'fewest'; store.set('pr_routePref', nav.pref); selectRoute(i, false); }));
+}
+function drawRoutes(){
+  nav.layers.forEach(l => map.removeLayer(l)); nav.layers = [];
+  nav.routes.forEach((RT,i) => { if(i === nav.pick) return;
+    const l = L.polyline(RT.pts.map(p => [p.lat,p.lng]), {color:'#9aa0a6', weight:6, opacity:.85}).addTo(map);
+    l.on('click', () => selectRoute(i, false)); nav.layers.push(l); });
+  const RT = nav.routes[nav.pick]; if(!RT) return;
+  nav.layers.push(L.polyline(RT.pts.map(p => [p.lat,p.lng]), {color:'#0b57d0', weight:10, opacity:1, interactive:false}).addTo(map));
+  nav.layers.push(L.polyline(RT.pts.map(p => [p.lat,p.lng]), {color:'#4f9cf9', weight:6, opacity:1, interactive:false}).addTo(map));
+}
+function selectRoute(i, fit){
+  nav.pick = i; nav.R = nav.routes[i]; nav.sig = ''; navIndex();
+  el('rtList').querySelectorAll('.rt').forEach(b => b.setAttribute('aria-pressed', +b.dataset.i === i));
+  el('rtG').href = `https://www.google.com/maps/dir/?api=1&origin=${nav.from.lat},${nav.from.lng}&destination=${nav.dest.lat},${nav.dest.lng}&travelmode=driving`;
+  drawRoutes(); routePill();
+  if(fit){ follow = false; map.fitBounds(L.latLngBounds(nav.R.pts.map(p => [p.lat,p.lng])), {paddingTopLeft:[30,90], paddingBottomRight:[30, Math.round(innerHeight*0.45)]}); }
+}
+function navIndex(){   // which potholes lie on the chosen route (redone when new reports arrive)
+  if(!nav.R) return; const list = allPotholes(), sig = list.length + ':' + (list[0]||{}).id + ':' + (list[list.length-1]||{}).id;
+  if(sig === nav.sig) return; nav.sig = sig; nav.atOf = onRoute(nav.R, list);
+}
+function routePill(){
+  const b = el('routePill');
+  if(!nav.R || nav.on){ b.hidden = true; return; }
+  const s = nav.R.stats || routeStats(nav.R);
+  b.hidden = false; b.textContent = `Route to ${nav.name}: ${fmtMin(nav.R.duration)}, ${s.n} pothole${s.n===1?'':'s'}`;
+}
+function clearRoute(){
+  nav.layers.forEach(l => map.removeLayer(l)); nav.layers = []; nav.R = null; nav.routes = []; nav.on = false; nav.atOf = new Map();
+  document.body.classList.remove('navigating'); el('rideRoute').textContent = ''; routePill();
+  if(searchPin){ map.removeLayer(searchPin); searchPin = null; }
+}
+const ARROWS = {straight:'M12 20V5M6 11l6-6 6 6', right:'M6 20v-7a4 4 0 0 1 4-4h9M15 5l4 4-4 4', left:'M18 20v-7a4 4 0 0 0-4-4H5M9 5 5 9l4 4',
+  'slight right':'M8 20v-6l8-8M10 6h6v6', 'slight left':'M16 20v-6L8 6M14 6H8v6', 'sharp right':'M7 4v10l9 6M16 13v7h-7', 'sharp left':'M17 4v10l-9 6M8 13v7h7',
+  uturn:'M8 20V9a4 4 0 0 1 8 0v4M12 10l4 4 4-4', arrive:'M12 21s7-6.5 7-12a7 7 0 0 0-14 0c0 5.5 7 12 7 12Zm0-9.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z'};
+function stepText(st){
+  const road = st.name ? ` onto ${st.name}` : '', mod = st.mod;
+  if(st.type === 'arrive') return `Arrive at ${nav.name}`;
+  if(st.type === 'roundabout' || st.type === 'rotary') return `At the roundabout, take exit ${st.exit || 1}${road}`;
+  if(st.type === 'fork') return `Keep ${mod.includes('left') ? 'left' : 'right'}${road}`;
+  if(mod === 'uturn') return 'Make a U-turn';
+  if(!mod || mod === 'straight' || st.type === 'continue' || st.type === 'new name') return `Continue${st.name ? ' on ' + st.name : ' straight'}`;
+  return `Turn ${mod}${road}`;
+}
+function navUpdate(pos, acc){
+  if(!nav.on || !nav.R) return;
+  navIndex();
+  const RT = nav.R;
+  let pr = project(RT, pos, nav.lastI - 5, nav.lastI + 400);   // search near where we were, so a route that loops back is not confused
+  if(pr.d > OFF_ROUTE_M) pr = project(RT, pos);
+  if(pr.d > OFF_ROUTE_M + Math.min(20, acc||0)) nav.off++; else { nav.off = 0; nav.lastI = pr.i; nav.riderAt = Math.max(nav.riderAt - 30, pr.at); }
+  if(nav.off >= 3){   // off the route: warn by direction again, and find a new route (live rides only)
+    el('navText').textContent = 'Off route'; el('navDist').textContent = 'Rerouting...';
+    if(riding === 'live' && navigator.onLine && Date.now() - nav.lastReroute > 20000){
+      nav.lastReroute = Date.now();
+      fetchRoutes(pos, nav.dest).then(rs => { if(!nav.on) return; rs.forEach(x => x.stats = routeStats(x)); nav.routes = rs; nav.from = pos;
+        const best = nav.pref === 'fastest' ? rs.reduce((b,x,i) => x.duration < rs[b].duration ? i : b, 0) : rs.reduce((b,x,i) => x.stats.score < rs[b].stats.score ? i : b, 0);
+        selectRoute(best, false); nav.lastI = 0; nav.riderAt = 0; nav.off = 0; renderRoutes(); }).catch(() => {});
+    }
+    return;
+  }
+  const left = Math.max(0, RT.total - nav.riderAt), secs = left / Math.max(1, RT.distance) * RT.duration;
+  const next = RT.steps.find(st => st.type !== 'depart' && st.at > nav.riderAt + 8) || {type:'arrive', at:RT.total};
+  const toTurn = Math.max(0, next.at - nav.riderAt);
+  el('navDist').textContent = toTurn < 30 ? 'Now' : fmtKm(Math.round(toTurn/10)*10);
+  el('navText').textContent = stepText(next);
+  el('navEta').textContent = `${fmtMin(secs)} · ${fmtKm(left)} to ${nav.name}`;
+  el('navArrowPath').setAttribute('d', ARROWS[next.type === 'arrive' ? 'arrive' : (next.mod || 'straight')] || ARROWS.straight);
+  el('rideRoute').textContent = `${stepText(next)} in ${fmtKm(Math.round(toTurn/10)*10)} · ${fmtMin(secs)} to ${nav.name}`;
+  if(!nav.arrived && left < 25){
+    nav.arrived = true; el('navDist').textContent = 'Arrived'; el('navText').textContent = nav.name; el('navEta').textContent = '';
+    speak(vLang()==='hi' ? `आप ${nav.name} पहुँच गए।` : `You have arrived at ${nav.name}.`, false); lastSpoke = performance.now();
+    if(riding === 'sim') setTimeout(stopRide, 1500);
+  }
+}
+el('plDir').addEventListener('click', planRoute);
+el('routePill').addEventListener('click', () => { if(nav.routes.length){ renderRoutes(); show('sheetRoute', true); } });
+el('rtGo').addEventListener('click', () => { if(!nav.R) return; hide(); startLive(); });
+el('rtSim').addEventListener('click', () => { if(!nav.R) return; hide();
+  if(!(nav.R.stats || {}).n) toast('No potholes are known on this route, so the simulated ride will be quiet. Try a route in an area with reported potholes.', 8000);
+  startSim(true); });
+el('rtClear').addEventListener('click', () => { if(riding) stopRide(); clearRoute(); hide(); });
+el('navEnd').addEventListener('click', () => { if(riding === 'sim') stopRide(); clearRoute(); });
+
+if(store.get('pr_debug', false)) window.__rg = {get nav(){ return nav; }, get alerted(){ return alerted; }, histRoute:HIST_ROUTE};   // read-only peek, only when automated tests switch it on
+/* ---------- test voice and vibration ---------- */
+el('alertTest').addEventListener('click', () => {
+  const lines = [], put = () => el('alertDiag').textContent = lines.join('\n\n');
+  if(IN_FRAME) lines.push('You are inside a preview window. Phones block vibration (and often voice) there. Open your RoadGuard link directly in Chrome.');
+  if(!navigator.vibrate) lines.push(IOS ? 'Vibration: iPhones do not let websites vibrate. On iPhone RoadGuard warns by voice: keep the ring/silent switch on ring and the volume up.' : 'Vibration: this browser cannot vibrate. Open RoadGuard in Chrome.');
+  else { let ok = false; try{ ok = navigator.vibrate([400,150,400]); }catch(e){}
+    lines.push(ok ? 'Vibration: sent to the phone. Felt nothing? Turn on vibration in the phone Settings (Sound and vibration), and switch off battery saver and Do Not Disturb.'
+                  : 'Vibration: the phone refused. Check vibration is on in phone Settings and battery saver is off, then try again.'); }
+  const vi = lines.length; lines.push('Voice: testing...'); put();
+  if(!('speechSynthesis' in window)){ lines[vi] = 'Voice: this browser cannot speak. Open RoadGuard in Chrome.'; return put(); }
+  if(!el('voice').checked && !IOS){ lines[vi] = 'Voice: switched off. Turn on "Voice alerts" above.'; return put(); }
+  const n = speechSynthesis.getVoices().length; let started = false, done = false;
+  const u = makeUtter(vLang()==='hi' ? 'यह रोडगार्ड है। आवाज़ ठीक है।' : 'This is RoadGuard. Voice is working.');
+  u.onstart = () => { started = true; };
+  u.onend = () => { done = true; lines[vi] = 'Voice: working. Heard nothing? Turn up the MEDIA volume (the one for videos and music), not the ringtone.'; put(); };
+  u.onerror = e => { done = true; lines[vi] = `Voice: blocked (${e.error}).` + (e.error === 'not-allowed' ? ' Tap the screen once, then try again.' : ' Check the text-to-speech engine in phone Settings.'); put(); };
+  try{ speechSynthesis.cancel(); speechSynthesis.resume(); speechSynthesis.speak(u); }catch(e){}
+  setTimeout(() => { if(!started && !done){ lines[vi] = n ? 'Voice: the phone did not start speaking. In phone Settings, open Text-to-speech and choose "Speech Services by Google", then check the media volume.'
+                                                          : 'Voice: no voices are installed. Install "Speech Services by Google" from the Play Store and set it as the text-to-speech engine.'; put(); } }, 4000);
+});
+
+/* ---------- install button ---------- */
+let installEvt = null;
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; el('installBtn').hidden = false; });
+el('installBtn').addEventListener('click', async () => { if(!installEvt) return; installEvt.prompt(); await installEvt.userChoice; installEvt = null; el('installBtn').hidden = true; });
+
+/* ---------- tabs ---------- */
+el('tabRide').addEventListener('click', () => riding ? stopRide() : startLive());
+function locate(){
+  follow = true; el('locFab').classList.add('follow');
+  if(lastFix) map.setView([lastFix.lat,lastFix.lng], Math.max(map.getZoom(), 17));
+  if('geolocation' in navigator) navigator.geolocation.getCurrentPosition(g => { const pos = {lat:g.coords.latitude, lng:g.coords.longitude}; follow = false; showMe(pos, g.coords.accuracy, null); follow = true; map.setView([pos.lat,pos.lng], Math.max(map.getZoom(), 17)); }, () => { if(!lastFix) map.fitBounds(zone.getBounds()); }, {enableHighAccuracy:true, timeout:10000});
+}
+el('tabMap').addEventListener('click', locate);
+el('locFab').addEventListener('click', locate);
+el('tabData').addEventListener('click', () => show('sheetData'));
+el('tabSet').addEventListener('click', () => show('sheetSet'));
+el('simBtn').addEventListener('click', () => { hide(); riding==='sim' ? stopRide() : startSim(!!nav.R); });   // a planned route is kept: the simulated ride follows it
+el('hereBtn').addEventListener('click', () => {
+  if(!('geolocation' in navigator)) return;
+  navigator.geolocation.getCurrentPosition(g => { centre = {lat:g.coords.latitude, lng:g.coords.longitude}; store.set('pr_centre2', centre); setDemo(true); map.fitBounds(zone.getBounds()); hide(); },
+    err => modeMsg('Location: ' + err.message), {enableHighAccuracy:true, timeout:15000});
+});
+el('rideStop').addEventListener('click', stopRide);
+el('rideMap').addEventListener('click', () => el('ride').classList.remove('show'));
+el('rideScreen').addEventListener('change', () => el('ride').classList.toggle('show', !!riding && el('rideScreen').checked));
+
+/* ---------- online / offline ---------- */
+function modeMsg(t){ el('modePill').textContent = t; el('modePill').className = 'pill' + (riding ? ' on' : ''); }
+function net(){ const on = navigator.onLine; el('netPill').textContent = on ? 'Online' : 'Offline'; el('netPill').className = 'pill' + (on ? ' idle' : ' off'); if(on) sync(); }
+addEventListener('online', net); addEventListener('offline', net);
+if('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
+setInterval(() => sync(), REFRESH_MS);   // also while riding, so new reports from other riders arrive
+document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'visible') sync(); });   // app reopened: get the latest
+
+loadBase(); draw(); map.fitBounds(zone.getBounds()); net(); offlineNote();
+homeNote();
+if(!store.get('pr_setup_done', false)) setTimeout(openSetup, 600);
+else if(!store.get('pr_privacy_seen', false)) setTimeout(showPrivacy, 900);   // people who set up before the notice existed see it once
+else { const o = store.get('pr_offline', null), w = store.get('pr_offline_wide', null);
+  const zoneOld = !o || dist(o, centre) > 500 || (o.zmax||0) < 16;
+  const areaOld = home && (!w || w.lat == null || dist(w, centre) > 500 || (w.r||25000) !== wideR() || Date.now() - w.at > 30*864e5);   // re-save a month later: roads change
+  const atHome = !home || dist(home, centre) < 1000;   // only refresh automatically while the map is set to your own area
+  if(navigator.onLine && atHome && (zoneOld || areaOld)) setTimeout(() => areaOld ? saveArea() : saveOffline(16, true), 4000); }
+if(server) setServerNote('Connected link saved. Loading the latest list...');
+}
+</script>
+</body>
+</html>

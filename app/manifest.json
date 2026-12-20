@@ -1,0 +1,31 @@
+{
+  "name": "RoadGuard: pothole warnings",
+  "short_name": "RoadGuard",
+  "description": "Know the pothole before you hit it. Warns two-wheeler riders about potholes by vibration and voice, and builds a shared pothole map.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#16181b",
+  "theme_color": "#16181b",
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
