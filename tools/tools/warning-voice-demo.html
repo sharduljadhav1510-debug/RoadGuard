@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RoadGuard warning demo</title>
+<meta name="claude:search" content="A small demo that plays the spoken and on-screen pothole warnings of a two-wheeler pothole warning app for a chosen scenario: speed, two potholes and their distances. Pick a voice from the device, a speaking style (calm, short and firm, friendly Hindi), pitch and speed, and compare the current warnings with an improved version.">
+<style>
+:root{color-scheme:dark;--bg:#202124;--panel:#303134;--ink:#e8eaed;--mute:#9aa0a6;--blue:#8ab4f8;--deep:#ea4335;--med:#fa7b17;--small:#f9ab00}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Roboto,system-ui,sans-serif}
+main{max-width:980px;margin:0 auto;padding:20px 16px 40px;display:grid;gap:18px;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+@media(max-width:760px){main{grid-template-columns:minmax(0,1fr)}}
+h1{grid-column:1/-1;font-size:30px;line-height:1.1;margin:0;font-weight:500}
+.sub{grid-column:1/-1;margin:-8px 0 0;color:var(--mute)}
+</style>
+</head>
+<body>
+<main>
+<h1>Hear the pothole warnings</h1>
+<p class="sub">Set the speed and two potholes, then play. You hear exactly what the app says, at real speed.</p>
+
+<style>
+.set{background:var(--panel);border-radius:16px;padding:16px;display:grid;gap:12px}
+.set label{display:grid;gap:4px;font-size:14px;color:var(--mute)}
+.set input,.set select{min-height:44px;border-radius:10px;border:1px solid #5f6368;background:#202124;color:var(--ink);padding:0 10px;font-size:16px}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.btns{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+button{min-height:48px;border-radius:24px;border:1px solid #5f6368;background:transparent;color:var(--blue);font:500 15px Roboto,system-ui,sans-serif;cursor:pointer}
+button.fill{background:var(--blue);color:#202124;border-color:var(--blue)}
+button:focus-visible{outline:3px solid #fff;outline-offset:2px}
+input[type=range]{min-height:32px;padding:0;accent-color:#8ab4f8}
+</style>
+<section class="set" aria-label="Scenario">
+  <div class="two">
+    <label>Speed (metres per second)<input id="speed" type="number" min="3" max="40" value="20"></label>
+    <label>Same as<output id="kmh" style="min-height:44px;display:flex;align-items:center;color:var(--ink)">72 km/h</output></label>
+  </div>
+  <div class="two">
+    <label>Pothole 1 distance (m)<input id="d1" type="number" min="10" max="300" value="80"></label>
+    <label>Pothole 1 size<select id="s1"><option value="deep" selected>Deep</option><option value="medium">Medium</option><option value="small">Small</option></select></label>
+  </div>
+  <div class="two">
+    <label>Pothole 2 distance (m)<input id="d2" type="number" min="10" max="300" value="120"></label>
+    <label>Pothole 2 size<select id="s2"><option value="deep">Deep</option><option value="medium" selected>Medium</option><option value="small">Small</option></select></label>
+  </div>
+  <label>Speaking style<select id="style">
+    <option value="en-calm">English, calm (app today)</option>
+    <option value="en-firm" selected>English, short and firm</option>
+    <option value="hi-calm">Hindi, calm (app today)</option>
+    <option value="hi-friend">Hindi, friendly (bhai, dheere)</option>
+  </select></label>
+  <label>Voice on this device<select id="voice"></select></label>
+  <div class="two">
+    <label>Pitch <output id="pitchV">0.85</output><input id="pitch" type="range" min="0.5" max="1.3" step="0.05" value="0.85"></label>
+    <label>Pace <output id="rateV">1.05</output><input id="rate" type="range" min="0.7" max="1.4" step="0.05" value="1.05"></label>
+  </div>
+  <button id="tryV">Try this voice</button>
+  <div class="btns">
+    <button id="playNow">Play: app today</button>
+    <button id="playNew" class="fill">Play: improved</button>
+  </div>
+  <p id="voiceMsg" style="margin:0;font-size:13px;color:var(--mute)"></p>
+</section>
+
+<style>
+.phone{background:#111;border-radius:26px;padding:16px;min-height:420px;display:grid;grid-template-rows:auto 1fr auto;gap:14px;border:1px solid #3c4043}
+.top{display:flex;justify-content:space-between;color:var(--mute);font-size:13px}
+.road{position:relative;background:#2b2c2f;border-radius:14px;overflow:hidden}
+.road::before{content:"";position:absolute;left:50%;top:0;bottom:0;border-left:3px dashed #5f6368}
+.hole{position:absolute;left:50%;width:26px;height:16px;margin-left:-13px;border-radius:50%;transition:top .1s linear}
+.me{position:absolute;left:50%;bottom:10px;margin-left:-11px;width:22px;height:22px;border-radius:50%;background:#1a73e8;border:3px solid #fff}
+.alert{border-radius:16px;padding:14px;background:#303134;min-height:96px;transition:background .2s}
+.alert.deep{background:#5c1d18}.alert.medium{background:#5a3110}.alert.small{background:#4d3d06}
+.alert b{display:block;font-size:20px;font-weight:500}
+.alert span{color:#e8eaed}
+.buzz{animation:buzz .12s linear 6}
+@keyframes buzz{50%{transform:translateX(3px)}}
+</style>
+<section class="phone" aria-label="Phone screen">
+  <div class="top"><span id="clock">0.0 s</span><span id="near">Ready</span></div>
+  <div class="road" id="road"><div class="hole" id="h1"></div><div class="hole" id="h2"></div><div class="me"></div></div>
+  <div class="alert" id="card" aria-live="polite"><b id="cardT">No warning yet</b><span id="cardS">Press play</span></div>
+</section>
+
+<style>
+.log{grid-column:1/-1;background:var(--panel);border-radius:16px;padding:16px}
+.log h2{font-size:18px;font-weight:500;margin:0 0 8px}
+.log ol{margin:0;padding-left:20px;display:grid;gap:6px}
+.log li span{color:var(--mute);font-variant-numeric:tabular-nums;margin-right:8px}
+.diff{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px}
+@media(max-width:760px){.diff{grid-template-columns:minmax(0,1fr)}}
+.diff div{background:var(--panel);border-radius:16px;padding:16px}
+.diff h3{margin:0 0 6px;font-size:16px;font-weight:500}
+.diff ul{margin:0;padding-left:18px;color:#c8cbd0;font-size:15px}
+</style>
+<section class="log" aria-label="Timeline">
+  <h2 id="logH">What the rider hears and feels</h2>
+  <ol id="log"><li>Press a Play button.</li></ol>
+</section>
+<section class="diff">
+  <div><h3>App today</h3><ul>
+    <li>Warns each pothole at 100 m, whatever the speed.</li>
+    <li>A new warning cuts off the one still being spoken.</li>
+    <li>At 72 km/h, 100 m is only 5 seconds of warning.</li>
+  </ul></div>
+  <div><h3>Improved (proposed)</h3><ul>
+    <li>Warns at least 7 seconds ahead: 100 m in town, about 140 m at 72 km/h.</li>
+    <li>Potholes close together are said in one sentence.</li>
+    <li>Nothing gets cut off; a short buzz 40 m before each one.</li>
+  </ul></div>
+</section>
+</main>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+let lang = 'en', style = 'en-firm', timers = [], raf = 0, voices = [];
+const SIDE = {en:'centre of the road', hi:'सड़क के बीच में'};
+const SEV = {en:{small:'small',medium:'medium',deep:'deep'}, hi:{small:'छोटा',medium:'मध्यम',deep:'गहरा'}};
+const COL = {deep:'#ea4335', medium:'#fa7b17', small:'#f9ab00'};
+const roundM = d => d >= 100 ? Math.round(d/50)*50 : Math.max(20, Math.round(d/10)*10);   // same rounding as the app
+const gap = (da, db) => Math.round((db-da)/10)*10;
+const one = (p, d) => ({
+  'en-calm':   `Pothole in ${roundM(d)} metres, ${SIDE.en}, ${SEV.en[p.sev]}. Slow down.`,
+  'en-firm':   `${p.sev==='deep' ? 'Brake now.' : 'Slow down.'} ${cap(SEV.en[p.sev])} pothole, ${roundM(d)} metres.`,
+  'hi-calm':   `${roundM(d)} मीटर आगे गड्ढा है, ${SIDE.hi}, ${SEV.hi[p.sev]}। धीरे चलिए।`,
+  'hi-friend': `भाई, धीरे! आगे ${roundM(d)} मीटर पर ${SEV.hi[p.sev]} गड्ढा है।`
+})[style];
+const pair = (a, da, b, db) => ({
+  'en-calm':   `Two potholes ahead. ${cap(a.sev)} pothole in ${roundM(da)} metres, then a ${b.sev} one ${gap(da,db)} metres after. Slow down.`,
+  'en-firm':   `${a.sev==='deep'||b.sev==='deep' ? 'Brake now.' : 'Slow down.'} Two potholes. ${cap(a.sev)} at ${roundM(da)} metres, another ${gap(da,db)} metres after.`,
+  'hi-calm':   `आगे दो गड्ढे हैं। ${roundM(da)} मीटर पर ${SEV.hi[a.sev]} गड्ढा, फिर ${gap(da,db)} मीटर बाद ${SEV.hi[b.sev]} गड्ढा। धीरे चलिए।`,
+  'hi-friend': `भाई, धीरे! आगे दो गड्ढे हैं। ${roundM(da)} मीटर पर ${SEV.hi[a.sev]}, फिर ${gap(da,db)} मीटर बाद एक और।`
+})[style];
+const cap = s => s[0].toUpperCase() + s.slice(1);
+// voices: the newer natural-sounding ones first (Microsoft "Natural", Google, enhanced/premium)
+const quality = v => /natural|neural|online|wavenet|enhanced|premium/i.test(v.name) ? 3 : /google/i.test(v.name) ? 2 : v.localService === false ? 2 : 1;
+const male = v => /male|madhur|prabhat|ravi|hemant|rishi|aarav|kunal|man\b/i.test(v.name) && !/female/i.test(v.name);
+function fillVoices(){
+  voices = ('speechSynthesis' in window) ? speechSynthesis.getVoices() : [];
+  const want = lang === 'hi' ? /^hi/i : /^en/i, keep = $('voice').value;
+  const list = voices.filter(v => want.test(v.lang)).sort((a,b) => (quality(b)+(male(b)?.5:0)+(/IN/.test(b.lang)?.3:0)) - (quality(a)+(male(a)?.5:0)+(/IN/.test(a.lang)?.3:0)));
+  $('voice').innerHTML = '';
+  list.forEach(v => { const o = document.createElement('option'); o.value = v.name; o.textContent = `${quality(v)===3 ? '★ ' : ''}${v.name} (${v.lang})`; $('voice').append(o); });
+  if(!list.length){ const o = document.createElement('option'); o.value = ''; o.textContent = lang==='hi' ? 'No Hindi voice on this device' : 'Default voice'; $('voice').append(o); }
+  if(list.some(v => v.name === keep)) $('voice').value = keep;
+  $('voiceMsg').textContent = list.some(v => quality(v) === 3) ? '★ = newer natural-sounding voice.' : 'No natural (★) voices found in this browser. Try Microsoft Edge on a laptop, or Chrome on an Android phone.';
+}
+function setStyle(v){ style = v; lang = v.slice(0,2); fillVoices(); }
+$('style').addEventListener('change', () => setStyle($('style').value));
+$('pitch').addEventListener('input', () => $('pitchV').textContent = (+$('pitch').value).toFixed(2));
+$('rate').addEventListener('input', () => $('rateV').textContent = (+$('rate').value).toFixed(2));
+if('speechSynthesis' in window){ speechSynthesis.onvoiceschanged = fillVoices; }
+$('tryV').addEventListener('click', () => say(one({sev:'deep'}, 80), true));
+$('speed').addEventListener('input', () => $('kmh').textContent = `${Math.round(+$('speed').value*3.6)} km/h`);
+
+function voiceFor(){ return voices.find(v => v.name === $('voice').value) || null; }
+function say(text, cancel){
+  if(!('speechSynthesis' in window)){ $('voiceMsg').textContent = 'This browser cannot speak; the words are shown in the timeline.'; return; }
+  if(cancel) speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text); u.lang = lang==='hi' ? 'hi-IN' : 'en-IN';
+  const v = voiceFor(); if(v){ u.voice = v; u.lang = v.lang; }
+  u.pitch = +$('pitch').value; u.rate = +$('rate').value;
+  speechSynthesis.speak(u);
+}
+function buzz(kind){ try{ navigator.vibrate && navigator.vibrate(kind); }catch(e){} $('card').classList.remove('buzz'); void $('card').offsetWidth; $('card').classList.add('buzz'); }
+const PAT = {deep:[600,150,600,150,600], medium:[500,150,500], small:[400]};
+
+function stop(){ timers.forEach(clearTimeout); timers = []; cancelAnimationFrame(raf); try{ speechSynthesis.cancel(); }catch(e){} }
+function log(t, text){ const li = document.createElement('li'); const s = document.createElement('span'); s.textContent = `${t.toFixed(1)} s`; li.append(s, text); $('log').append(li); }
+
+function play(improved){
+  stop(); $('log').innerHTML = ''; $('voiceMsg').textContent = '';
+  $('logH').textContent = improved ? 'Improved: what the rider hears and feels' : 'App today: what the rider hears and feels';
+  const v = Math.max(3, +$('speed').value || 20);
+  const P = [{d:+$('d1').value||80, sev:$('s1').value, id:1}, {d:+$('d2').value||120, sev:$('s2').value, id:2}].sort((a,b) => a.d-b.d);
+  const range = improved ? Math.min(200, Math.max(100, v*7)) : 100 + 8;   // today: 100 m plus a little for GPS error
+  const end = (P[1].d + 10)/v;
+  const events = [];
+  P.forEach(p => {
+    const tWarn = Math.max(0, (p.d - range)/v);
+    p.tWarn = tWarn; p.tRem = Math.max(0, (p.d - 40)/v); p.tPass = p.d/v;
+  });
+  if(improved && P[1].tWarn - P[0].tWarn < 1.5 && P[1].d - P[0].d <= 60){
+    const t = P[0].tWarn, da = P[0].d - v*t, db = P[1].d - v*t;
+    events.push({t, kind:'warn', p:P[0], text:pair(P[0], da, P[1], db), title:`2 potholes ahead`, sub:`${cap(P[0].sev)} in ${Math.round(da)} m, then ${P[1].sev} ${Math.round(db-da)} m after. Slow down.`});
+  } else P.forEach(p => { const d = p.d - v*p.tWarn;
+    events.push({t:p.tWarn, kind:'warn', p, text:one(p, d), title:`${cap(p.sev)} pothole, centre`, sub:`${Math.round(d)} m ahead. Slow down.`}); });
+  P.forEach(p => { if(p.d - v*p.tWarn > 40) events.push({t:p.tRem, kind:'rem', p}); events.push({t:p.tPass, kind:'pass', p}); });
+  events.sort((a,b) => a.t - b.t);
+  let speakingUntil = 0;
+  events.forEach(e => timers.push(setTimeout(() => {
+    if(e.kind === 'warn'){
+      const cut = !improved && speakingUntil > e.t;
+      if(cut) log(e.t, '✂ Voice cut off: the earlier warning stops mid-sentence.');
+      $('card').className = 'alert ' + e.p.sev; $('cardT').textContent = e.title; $('cardS').textContent = e.sub;
+      buzz(PAT[e.p.sev]); say(e.text, !improved);
+      speakingUntil = e.t + e.text.split(' ').length*0.42;
+      log(e.t, `📳 ${e.p.sev==='deep' ? 'three long' : e.p.sev==='medium' ? 'two long' : 'one long'} buzzes · 🔊 “${e.text}”`);
+    } else if(e.kind === 'rem'){ buzz([200,100,200]); log(e.t, `📳 short double buzz: ${e.p.sev} pothole 40 m ahead`); }
+    else { log(e.t, `Rider passes the ${e.p.sev} pothole (${(e.t - (e.p.tWarn||0)).toFixed(1)} s after its warning)`); }
+  }, e.t*1000)));
+  timers.push(setTimeout(() => { $('near').textContent = 'Done'; $('card').className = 'alert'; $('cardT').textContent = 'Ride finished'; $('cardS').textContent = 'Play again or change the scenario'; }, end*1000+300));
+  const t0 = performance.now();
+  const frame = () => {
+    const t = (performance.now()-t0)/1000, H = $('road').clientHeight;
+    $('clock').textContent = `${t.toFixed(1)} s`;
+    P.forEach(p => { const d = p.d - v*t, el = $('h'+p.id); el.style.background = COL[p.sev];
+      el.style.top = `${H - 30 - d*(H-50)/Math.max(160, P[1].d)}px`; el.style.display = d < -10 ? 'none' : ''; });
+    const next = P.map(p => p.d - v*t).filter(d => d > 0)[0];
+    $('near').textContent = next != null ? `Next pothole ${Math.round(next)} m` : 'All passed';
+    if(t < end) raf = requestAnimationFrame(frame);
+  };
+  raf = requestAnimationFrame(frame);
+}
+$('playNow').addEventListener('click', () => play(false));
+$('playNew').addEventListener('click', () => play(true));
+setStyle($('style').value); setTimeout(fillVoices, 500);
+}
+</script>
+</body>
+</html>
